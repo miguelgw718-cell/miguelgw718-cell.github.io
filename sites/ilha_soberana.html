@@ -134,7 +134,7 @@ button.sel2{border-color:var(--gold);color:var(--gold)}
   <button id="tutBtn">📖 Jogar o tutorial</button>
 </div>
 <div id="tutOverlay"><div class="box"><h2>Tutorial interativo</h2>
-<p style="font-size:.85rem;color:var(--text-dim)">Isso vai abrir uma partida de verdade (você x um país vizinho) e ir te guiando passo a passo: clique nas coisas que o aviso pedir, na ordem, e o jogo avança sozinho.</p>
+<p style="font-size:.85rem;color:var(--text-dim)">Isso vai abrir uma partida de verdade (você x um país vizinho) e ir te guiando passo a passo: clique nas coisas que o aviso pedir, na ordem, e o jogo avança sozinho. Cobre produção, construção, tropas, general, limite de tropas, torre e falência.</p>
 <button class="act primary" style="margin-top:10px" onclick="startTutorial()">Começar</button>
 <button class="act" style="margin-top:6px" onclick="document.getElementById('tutOverlay').style.display='none'">Cancelar</button></div></div>
 <div id="ctxMenu"></div>
@@ -156,9 +156,10 @@ button.sel2{border-color:var(--gold);color:var(--gold)}
         <div><b>💂‍♂️ Soldado comum</b> — sem general: 1 casa na vertical/horizontal. Com general: 1 na diagonal e 1–2 na vertical/horizontal.</div>
         <div><b>⚔️ Soldado especial</b> — sem general: 1–2 casas na diagonal. Com general: quantas casas quiser na diagonal.</div>
         <div><b>👮 Soldado discreto</b> — ignora o general. Move em L, como o cavalo do xadrez (pula paredes e peças).</div>
-      <div><b>🏃 Soldado rápido</b> — sem general: 1–3 casas na vertical/horizontal. Com general: qualquer distância.</div>
+      <div><b>⚡️ Soldado rápido</b> — sem general: 1–3 casas na vertical/horizontal. Com general: qualquer distância.</div>
+        <div style="margin-top:4px"><b>📦 Limite</b> — cada tipo de tropa começa com 15 por nação. O número desce 1 quando uma tropa sua daquele tipo morre; recrutar não o aumenta. Em 0, não dá mais para recrutar aquele tipo.</div>
         <div style="margin-top:4px"><b>➡️ Pulo em linha reta</b> — ao pular casas na vertical, horizontal ou diagonal, as casas do caminho também são tomadas.</div>
-        <div><b>🗼 Torre</b> — destrói construções ou abate tropas inimigas em até 3 casas (5🪨).</div>
+        <div><b>🗼 Torre</b> — destrói construções ou abate tropas inimigas em até 3 casas (5🪨). Clique no território da torre e escolha "Atirar bola".</div>
       </div></div>
     </div>
     <div>
@@ -201,7 +202,7 @@ const UNITS={
   comum:{name:'Soldado comum',ico:'💂‍♂️',cost:100},
   especial:{name:'Soldado especial',ico:'⚔️',cost:150},
   discreto:{name:'Soldado discreto',ico:'👮',cost:150},
-  rapido:{name:'Soldado rápido',ico:'🏃',cost:150}};
+  rapido:{name:'Soldado rápido',ico:'⚡️',cost:150}};
 let players=[], tiles=[], track=[], pos=[], turn=0, sel=null, awaiting=false, prisonLock=false, rolling=false;
 let soldierSel=null, towerSel=null, buildQueue=[], pendingTrades=[], pendingAttack=null, zoomLvl=1, trucks=[], idCounter=1;
 let animQ=[], flashQ=[], prevOwner=null, prevBuild=null;
@@ -238,13 +239,16 @@ const TRACK_DEF=[{t:'start',label:'Praça Central',icon:'🏛️'},{t:'choice',l
 {t:'prison',label:'Prisão',icon:'⛓️'},{t:'choice',label:'Decisão',icon:'⚖️'},{t:'normal',label:'Estrada',icon:'·'},{t:'crisis',label:'Peste',icon:'☣️'},
 {t:'bonus',label:'Tesouro',icon:'💰'},{t:'normal',label:'Estrada',icon:'·'},{t:'prison',label:'Prisão',icon:'⛓️'},{t:'choice',label:'Decisão',icon:'⚖️'}];
 
+let reserveType='comum';
 const CHOICE_POOL=[
- {label:'Milícia',desc:'-50💰, recruta 1 soldado comum grátis',fn:p=>{if(p.money<50)return false;p.money-=50;p.spent+=50;const own=tiles.filter(t=>t.owner===turn&&t.pop.length>0&&!t.soldier);if(own.length){removeCitizen(own[0]);own[0].soldier='comum';}return'Milícia recrutada.';}},
+ {label:'Milícia',desc:'-50💰, recruta 1 soldado comum grátis',fn:p=>{if(p.money<50||p.quota.comum<=0)return false;p.money-=50;p.spent+=50;const own=tiles.filter(t=>t.owner===turn&&t.pop.length>0&&!t.soldier);if(own.length){removeCitizen(own[0]);own[0].soldier='comum';}return'Milícia recrutada.';}},
  {label:'Agricultura',desc:'-30💰, +20🌾 num território seu',fn:p=>{if(p.money<30)return false;p.money-=30;p.spent+=30;const own=tiles.filter(t=>t.owner===turn);if(own.length)own[0].stock.food+=20;return'Colheita reforçada.';}},
  {label:'Expedição',desc:'-20💰, +40 madeira num território seu',fn:p=>{if(p.money<20)return false;p.money-=20;p.spent+=20;const own=tiles.filter(t=>t.owner===turn);if(own.length)own[0].stock.wood+=40;return'+40 madeira.';}},
  {label:'Mineração',desc:'-20💰, +40 pedra num território seu',fn:p=>{if(p.money<20)return false;p.money-=20;p.spent+=20;const own=tiles.filter(t=>t.owner===turn);if(own.length)own[0].stock.stone+=40;return'+40 pedra.';}},
  {label:'Festival',desc:'-10💰, +1 cidadão',fn:p=>{if(p.money<10)return false;p.money-=10;p.spent+=10;const own=tiles.filter(t=>t.owner===turn&&t.pop.length<10);if(own.length)addCitizen(own[Math.floor(Math.random()*own.length)]);return'+1 cidadão.';}},
  {label:'Farmácia',desc:'-25💰, +5💊 (menos se houver escassez)',fn:p=>{if(p.money<25)return false;p.money-=25;p.spent+=25;p.medicine+=p.medPenalty>0?2:5;return'Remédios produzidos.';}},
+ {get label(){return 'Reserva: '+UNITS[reserveType].ico+' '+UNITS[reserveType].name;},get desc(){return '-150💰, +6 no limite de '+UNITS[reserveType].name.toLowerCase();},
+  fn:p=>{if(p.money<150)return false;p.money-=150;p.spent+=150;p.quota[reserveType]+=6;return'Reserva de '+UNITS[reserveType].name.toLowerCase()+' +6 (agora '+p.quota[reserveType]+').';}},
 ];
 
 document.querySelectorAll('#pcount button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#pcount button').forEach(x=>x.classList.remove('sel'));b.classList.add('sel');window.__n=+b.dataset.n;buildNameInputs(window.__n);});
@@ -273,7 +277,7 @@ function start(n){
     const own=(document.getElementById('own'+i)?.value||'Jogador '+(i+1)).trim()||'Jogador '+(i+1);
     const aiOn=document.getElementById('ai'+i)?.checked||false;
     const ai={enabled:aiOn,key:document.getElementById('aiKey'+i)?.value||'',model:document.getElementById('aiModel'+i)?.value||'gemini-3.5-flash-lite'};
-    players.push({name:nat,owner:own,color:COLORS[i],money:600,medicine:0,tax:10,alive:true,milUsed:0,buildUsed:0,spent:0,taxIncome:0,foodPenalty:0,medPenalty:0,hasRolled:false,ai});}
+    players.push({name:nat,owner:own,color:COLORS[i],money:600,medicine:0,tax:10,alive:true,milUsed:0,buildUsed:0,spent:0,taxIncome:0,foodPenalty:0,medPenalty:0,hasRolled:false,ai,quota:Object.fromEntries(Object.keys(UNITS).map(k=>[k,15]))});}
   pos=players.map(()=>0); track=TRACK_DEF.map(t=>({...t}));
   tiles=Array.from({length:N*N},()=>({owner:-1,pop:[],citizens:0,building:null,soldier:0,produce:'food',shop:null,
     stock:{food:0,wood:0,stone:0,iron:0,coal:0,leather:0},
@@ -291,11 +295,10 @@ function start(n){
 let drag=null,justDragged=false,won=false,ctxAt=0;
 function canAct(){return !rolling&&!prisonLock&&!awaiting&&!(players[turn].ai&&players[turn].ai.enabled)&&!(tutorial&&turn===1);}
 function closeCtx(){const m=document.getElementById('ctxMenu');if(m)m.style.display='none';}
-function openCtx(i,ev){const t=tiles[i];const m=document.getElementById('ctxMenu');if(!t.soldier)return;
-  const gen=t.soldier==='general';
-  let h=`<div class="ttl">${UNITS[t.soldier].ico} ${UNITS[t.soldier].name} — #${i+1}</div>`;
-  h+=`<button onclick="ctxMove(${i})">${gen?'🚶 Mover':'⚔️ Mover/Atacar'}</button>`;
-  if(t.building==='tower')h+=`<button onclick="ctxTower(${i})">🎯 Atirar com a torre (5🪨)</button>`;
+function openCtx(i,ev){const t=tiles[i];const m=document.getElementById('ctxMenu');const tower=t.building==='tower';if(!t.soldier&&!tower)return;
+  let h=t.soldier?`<div class="ttl">${UNITS[t.soldier].ico} ${UNITS[t.soldier].name} — #${i+1}</div>`:`<div class="ttl">🗼 Torre — #${i+1}</div>`;
+  if(t.soldier)h+=`<button onclick="ctxMove(${i})">${t.soldier==='general'?'🚶 Mover':'⚔️ Mover/Atacar'}</button>`;
+  if(tower){const ok=t.stock.stone>=5;h+=`<button ${ok?'':'disabled title="Sem pedra para munição"'} onclick="ctxTower(${i})">🎯 Atirar bola (5🪨${ok?'':' — faltam '+(5-t.stock.stone)}) </button>`;}
   m.innerHTML=h;m.style.display='block';ctxAt=Date.now();
   const w=m.offsetWidth,hh=m.offsetHeight;
   m.style.left=Math.max(6,Math.min(innerWidth-w-6,ev.clientX+6))+'px';
@@ -342,11 +345,15 @@ function towerFire(from,to,pi){const T=tiles[from],t=tiles[to];const p=players[p
   if(T.stock.stone<5){log('Sem pedra suficiente na torre para munição (5🪨).');return false;}
   if(t.soldier){
     if(t.owner===pi){log('🚫 Fogo amigo bloqueado: a torre não atira em tropas suas.');return false;}
-    T.stock.stone-=5;const nm=UNITS[t.soldier].name.toLowerCase();t.soldier=0;flash(to,'boom');
+    T.stock.stone-=5;const nm=UNITS[t.soldier].name.toLowerCase();killSoldier(t);flash(to,'boom');
     log('💥 A torre de '+p.name+' abateu '+nm+(t.owner>=0?' de '+players[t.owner].name:'')+'!');return true;}
   if(t.building){T.stock.stone-=5;const was=t.building;t.building=null;t.shop=null;flash(to,'boom');log('💥 A torre destruiu um(a) '+was+'!');return true;}
   log('Nada para destruir ali.');return false;}
 
+// ---------- Limite de tropas ----------
+function killSoldier(t){const ty=t.soldier;if(!ty)return;const o=t.owner;t.soldier=0;
+  if(o>=0&&players[o]&&players[o].quota){const q=Math.max(0,players[o].quota[ty]-1);players[o].quota[ty]=q;
+    if(q===0)log('🪦 '+players[o].name+' esgotou o limite de '+UNITS[ty].name.toLowerCase()+': não pode mais recrutar esse tipo.');}}
 // ---------- Falência ----------
 function bankrupt(i){const p=players[i];if(!p.alive)return;p.alive=false;
   tiles.forEach(t=>{if(t.owner===i){t.owner=-1;t.soldier=0;t.pop=[];t.citizens=0;if(t.building==='shop'){t.building=null;}t.shop=null;}});
@@ -366,6 +373,7 @@ function renderPlayers(){const el=document.getElementById('players');el.innerHTM
   <div class="stat"><span>💰</span><b ${p.money<=50&&p.alive?'style="color:#ff6b6b" title="Perto da falência!"':''}>${p.money} ${trend}${p.money<=50&&p.alive?' ⚠️':''}</b></div>
   <div class="stat"><span>🌲${sumRes(i,'wood')} 🪨${sumRes(i,'stone')} 🌾${sumRes(i,'food')}</span></div>
   <div class="stat"><span>🔩${sumRes(i,'iron')} ⚫${sumRes(i,'coal')} 🧵${sumRes(i,'leather')} 💊${p.medicine}</span></div>
+  <div class="stat" title="Limite restante de cada tipo de tropa"><span>${Object.keys(UNITS).map(k=>UNITS[k].ico+p.quota[k]).join(' ')}</span></div>
   <div class="stat"><span>Imposto</span><b>${p.tax}%</b></div>`;el.appendChild(d);});}
 
 // ---------- Movimento das tropas ----------
@@ -437,7 +445,7 @@ function clickTile(i,ev){
     const type=from.soldier;
     if(t.owner===me){
       if(t.soldier){log('Já existe uma peça sua ali.');soldierSel=null;renderAll();return;}
-      animateMove(soldierSel,i);from.soldier=0;t.soldier=type;log(UNITS[type].name+' se moveu dentro do território.');soldierSel=null;renderAll();return;}
+      animateMove(soldierSel,i);from.soldier=0;t.soldier=type;log(UNITS[type].name+' se moveu dentro do território.');soldierSel=null;renderAll();advanceTutorial(6);return;}
     if(type==='general'){
       if(t.owner===-1&&t.citizens===0&&!t.soldier&&!t.building){animateMove(soldierSel,i,'conquer');t.owner=me;addCitizen(t);from.soldier=0;t.soldier=type;log(players[me].name+' ocupou terra neutra com o general.');soldierSel=null;checkWin();renderAll();return;}
       log('🎖️ O general não captura peças nem ataca territórios.');soldierSel=null;renderAll();return;}
@@ -445,7 +453,7 @@ function clickTile(i,ev){
     if(t.owner===-1&&t.citizens===0&&!t.soldier&&!t.building){animateMove(soldierSel,i,'conquer');t.owner=me;addCitizen(t);from.soldier=0;t.soldier=type;log(players[me].name+' ocupou terra neutra.');soldierSel=null;checkWin();renderAll();return;}
     pendingAttack={from:soldierSel,to:i}; openAttackOptions(i); return;}
   sel=i; sfx('click'); renderAll();
-  if(ev&&t.owner===me&&t.soldier&&canAct())openCtx(i,ev);
+  if(ev&&t.owner===me&&(t.soldier||t.building==='tower')&&canAct())openCtx(i,ev);
   if(t.owner===turn) advanceTutorial(0);
 }
 function openAttackOptions(i){const m=document.getElementById('ctxMenu');const t=tiles[i];
@@ -466,13 +474,13 @@ function resolveAttack(mode){const me=turn;const p=players[me];const{from,to}=pe
     else if(mode==='take'&&t.soldier){log('🛡️ Há uma peça defendendo o território — use "Comer peça" antes.');}
     else{p.milUsed++;const loser=t.owner;const type=fromT.soldier;
       if(mode==='eat'||mode==='both'){
-        if(t.soldier){const nm=UNITS[t.soldier].name;t.soldier=0;flash(to);log('⚔️ Capturou '+nm.toLowerCase()+(loser>=0?' de '+players[loser].name:'')+'.');}
+        if(t.soldier){const nm=UNITS[t.soldier].name;killSoldier(t);flash(to);log('⚔️ Capturou '+nm.toLowerCase()+(loser>=0?' de '+players[loser].name:'')+'.');}
         else if(t.pop.length>0){removeCitizen(t);flash(to);log('⚔️ Comeu um cidadão'+(loser>=0?' de '+players[loser].name:'')+'.');} }
       if(!t.soldier&&(mode==='take'||mode==='both'||t.pop.length===0)){
         animateMove(from,to,'conquer');
         t.owner=me; if(t.pop.length===0)addCitizen(t); t.soldier=type; fromT.soldier=0;
         log(players[me].name+' tomou o território #'+(to+1)+(loser>=0?' de '+players[loser].name:'')+'!'); checkElimination(loser); checkWin(); }
-      advanceTutorial(8);
+      advanceTutorial(12);
     }
   }
   closeCtx(); soldierSel=null; pendingAttack=null; renderAll();}
@@ -490,7 +498,7 @@ function renderTile(){const el=document.getElementById('tilePanel');
   if(t.owner>=0){const cnt={unemployed:0,seller:0,producer:0,farmer:0};t.pop.forEach(c=>cnt[c.job]++);
     h+=`<div class="row"><span>Empregos</span><b>😐${cnt.unemployed} 🔨${cnt.producer} 🌾${cnt.farmer} 🛒${cnt.seller}</b></div>`;}
   if(mine){
-    const rec=Object.keys(UNITS).map(k=>`<button class="act" ${t.citizens<1||t.soldier||players[me].money<UNITS[k].cost?'disabled':''} onclick="makeSoldier('${k}')">${UNITS[k].ico} ${UNITS[k].name} (💰${UNITS[k].cost})</button>`).join('');
+    const rec=Object.keys(UNITS).map(k=>`<button class="act" ${t.citizens<1||t.soldier||players[me].money<UNITS[k].cost||players[me].quota[k]<=0?'disabled':''} onclick="makeSoldier('${k}')">${UNITS[k].ico} ${UNITS[k].name} (💰${UNITS[k].cost} · restam ${players[me].quota[k]})</button>`).join('');
     h+=`<div class="row"><span>Estoque aqui</span><b>${RES.map(r=>RICON[r]+t.stock[r]).join(' ')}</b></div>
     <div class="row"><span>Depósito (finito)</span><b>🪨${t.res.stone} 🔩${t.res.iron} ⚫${t.res.coal} 🧵${t.res.leather}</b></div>
     <p style="font-size:.72rem;color:var(--gold);font-weight:700;margin:8px 0 2px">🌾 Produção — o que este território vai coletar/produzir:</p>
@@ -547,7 +555,7 @@ function build(kind){if(prisonLock){log('Preso! Ações bloqueadas.');return;} c
     return;}
   for(const k in cost) t.stock[k]-=cost[k]; p.buildUsed++;
   t.building=kind; sfx('build'); log(players[turn].name+' construiu '+kind+' no território #'+(sel+1)+'.');
-  renderAll(); advanceTutorial(2); if(kind==='wall') advanceTutorial(8);}
+  renderAll(); advanceTutorial(2); if(kind==='wall') advanceTutorial(12);}
 function destroyBuilding(){if(prisonLock){log('Preso! Ações bloqueadas.');return;} const t=tiles[sel];const p=players[turn];
   if(p.buildUsed>=8){log('Limite de construções atingido.');return;}
   if(!t.building){log('Nada para destruir.');return;}
@@ -555,6 +563,7 @@ function destroyBuilding(){if(prisonLock){log('Preso! Ações bloqueadas.');retu
 function setTax(v){players[turn].tax=+v;document.getElementById('taxv').textContent=v+'%';renderPlayers();}
 function makeSoldier(type){type=UNITS[type]?type:'comum';
   if(prisonLock){log('Preso! Ações bloqueadas.');return;} const t=tiles[sel];const p=players[turn];const u=UNITS[type];
+  if(p.quota[type]<=0){log('🚫 Limite esgotado: não dá mais para recrutar '+u.name.toLowerCase()+'.');return;}
   if(p.money<u.cost||t.citizens<1||t.soldier)return;
   p.money-=u.cost;p.spent+=u.cost;removeCitizen(t);t.soldier=type;sfx('recruit');log(players[turn].name+' recrutou: '+u.name+'.');renderAll();advanceTutorial(5);checkBankruptcy();}
 function produceMed(){if(prisonLock)return;const p=players[turn];if(p.money<20)return;p.money-=20;p.spent+=20;p.medicine+=p.medPenalty>0?1:2;log('Remédio produzido com dinheiro.');renderAll();checkBankruptcy();}
@@ -577,7 +586,7 @@ function sendTruck(){if(prisonLock){log('Preso! Ações bloqueadas.');return;}
   src.stock[res]-=amt; const turnsLeft=Math.max(1,Math.ceil((path.length-1)/2));
   trucks.push({owner:turn,from:sel,to:dest,res,amt,path,step:0,turnsLeft});
   sfx('truck');log('🚚 Caminhão saiu de #'+(sel+1)+' para #'+(dest+1)+' com '+amt+' '+res+' ('+turnsLeft+' turno(s)).');
-  renderAll();advanceTutorial(6);}
+  renderAll();advanceTutorial(9);}
 function renderTrucks(){const el=document.getElementById('trucks');const mine=trucks.filter(tr=>tr.owner===turn);
   if(!mine.length){el.innerHTML='<h2>🚚 Caminhões em trânsito</h2><p style="color:var(--text-dim);font-size:.8rem">Nenhum caminhão a caminho.</p>';return;}
   el.innerHTML='<h2>🚚 Caminhões em trânsito</h2>'+mine.map(tr=>`<div class="row"><span>#${tr.from+1} → #${tr.to+1}: ${tr.amt} ${tr.res} (em #${tr.path[tr.step]+1})</span><b>${tr.turnsLeft} turno(s)</b></div>`).join('');}
@@ -631,6 +640,7 @@ function handleTile(i){const t=track[i];const p=players[turn];const ev=document.
   else if(t.t==='bonus'){p.money+=100;log(p.name+' encontrou um tesouro: +100💰.');}
   else if(t.t==='normal'){log(p.name+' seguiu viagem sem incidentes.');}
   else if(t.t==='choice'){awaiting=true;ev.style.display='block';
+    reserveType=Object.keys(UNITS)[Math.floor(Math.random()*Object.keys(UNITS).length)];
     const idx=[...Array(CHOICE_POOL.length).keys()].sort(()=>Math.random()-.5);const pick=[idx[0],idx[1]];
     ev.innerHTML=`<b>Decisão em ${p.name}</b><div class="opts">`+pick.map(k=>{const o=CHOICE_POOL[k];return `<button class="act primary" onclick="resolveChoice(${k})">${o.label} — ${o.desc}</button>`;}).join('')+'</div>';}
   else if(t.t==='prison'){awaiting=true;prisonLock=true;ev.style.display='block';
@@ -757,17 +767,22 @@ function checkWin(){if(won)return;const alive=players.filter(p=>p.alive);
 // ---------- Tutorial interativo ----------
 let tutorial=false, tutorialStep=0;
 const TUT_STEPS=[
- 'Passo 1/9 — Clique em qualquer quadrado do SEU território (canto colorido). Repare nas informações que aparecem embaixo: dono, cidadãos e empregos.',
- 'Passo 2/9 — Na seção 🌾 Produção, escolha o recurso que esse território vai coletar/produzir.',
- 'Passo 3/9 — Na seção 🧱 Construção, construa uma Parede — ela trava a passagem de soldados inimigos.',
- 'Passo 4/9 — Role o dado (obrigatório em todo turno).',
- 'Passo 5/9 — Resolva o que aparecer, se aparecer, e clique em "Terminar turno".',
- 'Passo 6/9 — Clique num território seu com cidadãos e recrute uma tropa (ex.: 💂‍♂️ Soldado comum). Cada tipo anda de um jeito — veja o quadro "Tropas".',
- 'Passo 7/9 — Use "🚚 Pedir caminhão" para levar recursos de um território seu a outro que precisa.',
- 'Passo 8/9 — Cuidado: o país vizinho (azul) está de olho e pode invadir seu território a qualquer momento!',
- 'Passo 9/9 — Revide! Selecione sua tropa (botão "Mover/Atacar") e ataque o invasor, ou construa uma parede para se defender.',
+ 'Clique em qualquer quadrado do SEU território (a cor da sua nação). Embaixo aparecem dono, cidadãos, estoque e empregos.',
+ 'Na seção 🌾 Produção, escolha o recurso que esse território vai coletar/produzir.',
+ 'Na seção 🧱 Construção, construa uma Parede — ela bloqueia o caminho em linha reta das tropas inimigas (só o soldado discreto, que pula em L, passa por cima).',
+ 'Role o dado (obrigatório em todo turno). Ele gira e o peão anda casa por casa na Ilha Central: pode cair em Decisão, Prisão, Escassez, Peste ou Tesouro.',
+ 'Resolva o evento que aparecer (se aparecer) e clique em "Terminar turno". Atenção: se o seu 💰 chegar a 0 você FALE e é eliminado — o painel mostra ⚠️ quando estiver perto.',
+ 'Selecione um território seu com cidadãos e recrute uma tropa na lista "Recrutar tropa" (custa 1 cidadão + 💰). Há 5 tipos: 🎖️ General, 💂‍♂️ Comum, ⚔️ Especial, 👮 Discreto e ⚡️ Rápido.',
+ 'Agora mova a tropa: clique nela e escolha "Mover/Atacar" no menu (o general só tem "Mover"), depois clique num quadrado destacado. Você também pode ARRASTAR a peça até o destino.',
+ 'Cada tipo anda de um jeito (veja o quadro "Tropas"). O 🎖️ General não captura, mas, a até 3 casas, amplia o movimento das suas outras tropas (menos o 👮 discreto). Se uma tropa pular casas em linha reta, as casas do caminho também ficam suas.',
+ '📦 Limite: cada tipo de tropa começa com 15 por nação. O número só desce quando uma tropa sua daquele tipo morre — recrutar não o aumenta, e em 0 você não recruta mais aquele tipo. Uma Decisão da Ilha Central vende +6 de reserva por 150💰.',
+ 'Na seção 🚚 Logística, envie recursos de um território seu para outro (informe o nº do destino).',
+ '🗼 Torre: construa uma (15🪨; se faltar pedra, um caminhão automático traz de outro território). Depois clique no território da torre: o menu mostra "🎯 Atirar bola" — escolha um alvo em até 3 casas para destruir uma construção OU abater uma tropa inimiga (5🪨). Ela não atira em tropas suas.',
+ 'Cuidado: o país vizinho (azul) está de olho e vai atacar um dos seus territórios. Termine o turno para ver!',
+ 'Revide! Clique na sua tropa → "Mover/Atacar" → escolha o alvo (ou arraste). Um menu aparece em cima do território: Comer peça, Tomar território ou os dois. Ou construa uma parede para se defender.',
  '🎉 Você aprendeu o essencial! Isso vai fechar sozinho em alguns segundos — continue jogando à vontade.'
 ];
+const INFO_STEPS=[7,8,10];
 function startTutorial(){document.getElementById('tutOverlay').style.display='none';
   tutorial=true; tutorialStep=0;
   buildNameInputs(2);
@@ -775,7 +790,9 @@ function startTutorial(){document.getElementById('tutOverlay').style.display='no
   document.getElementById('nat1').value='Vizinho'; document.getElementById('own1').value='Bot';
   window.__n=2; start(2); updateTutBanner();}
 function updateTutBanner(){const el=document.getElementById('tutBanner'); if(!tutorial){el.style.display='none';return;}
-  el.style.display='block'; el.textContent=TUT_STEPS[Math.min(tutorialStep,TUT_STEPS.length-1)];}
+  const last=TUT_STEPS.length-1,i=Math.min(tutorialStep,last);
+  el.style.display='block';
+  el.innerHTML=(i<last?'Passo '+(i+1)+'/'+last+' — ':'')+TUT_STEPS[i]+(INFO_STEPS.includes(i)?' <button class="act" style="margin-left:8px;background:#1a1408;color:var(--gold)" onclick="advanceTutorial(tutorialStep)">Entendi ▶</button>':'');}
 function advanceTutorial(step){if(!tutorial||tutorialStep!==step)return; tutorialStep++; updateTutBanner();
   if(tutorialStep===TUT_STEPS.length-1) setTimeout(endTutorialMode,6000);}
 function endTutorialMode(){if(!tutorial)return; tutorial=false; document.getElementById('tutBanner').style.display='none';
@@ -784,12 +801,12 @@ async function runTutorialBot(){ // bot simples e roteirizado do país vizinho d
   await rollDice(); await sleep(500);
   const panel=document.getElementById('eventPanel'); const btns=panel.querySelectorAll('button'); if(awaiting&&btns.length) btns[0].click();
   await sleep(400);
-  if(tutorial&&tutorialStep===7){
+  if(tutorial&&tutorialStep===11){
     const p=players[1]; let soldierIdx=tiles.findIndex(t=>t.owner===1&&t.soldier);
     if(soldierIdx<0){const cand=tiles.map((t,i)=>({t,i})).filter(o=>o.t.owner===1&&o.t.pop.length>0&&!o.t.soldier);
       if(cand.length&&p.money>=100){const idx=cand[0].i;const old=sel;sel=idx;makeSoldier('comum');sel=old;soldierIdx=idx;}}
     if(soldierIdx>=0){const rs=reachable(soldierIdx);const target=tiles.map((t,i)=>({t,i})).find(o=>o.t.owner===0&&rs.has(o.i));
-      if(target){aiAttack(1,soldierIdx,target.i,'eat');renderAll();log('⚔️ O país vizinho invadiu um dos seus territórios! Contra-ataque ou construa uma parede.');advanceTutorial(7);}}
+      if(target){aiAttack(1,soldierIdx,target.i,'eat');renderAll();log('⚔️ O país vizinho invadiu um dos seus territórios! Contra-ataque ou construa uma parede.');advanceTutorial(11);}}
   }
   endTurn();}
 
@@ -812,7 +829,7 @@ function buildAIState(pi){const p=players[pi];
   const trocas=pendingTrades.map((q,qi)=>q.to===pi?{indice:qi,de:players[q.from].name,eleOferece:q.giveAmt+' '+q.giveRes,vocePagaria:q.getAmt+' '+q.getRes}:null).filter(Boolean);
   return{
     objetivoDoJogo:'Vencer dominando TODOS os territórios da ilha, ou ser o último país que sobrou vivo.',
-    voce:p.name, dinheiro:p.money, imposto:p.tax, remedio:p.medicine,
+    voce:p.name, limiteDeTropasRestante:p.quota, dinheiro:p.money, imposto:p.tax, remedio:p.medicine,
     acoesMilitaresRestantesNesseTurno:5-p.milUsed, acoesConstrucaoRestantesNesseTurno:8-p.buildUsed,
     minhaPosicaoNaIlhaCentral:pos[pi],
     trilhaIlhaCentral:TRACK_DEF.map((tt,i)=>({casa:i,tipo:tt.t,nome:tt.label})),
@@ -838,7 +855,7 @@ function buildPrompt(state){return 'Você controla a nação "'+state.voce+'" nu
   'comum (100; vertical/horizontal 1 casa; com general por perto também diagonal 1 e vertical/horizontal até 2), '+
   'especial (150; diagonal 1-2; com general por perto diagonal ilimitada), discreto (150; move em L como cavalo de xadrez, ignora general e paredes), rapido (150; vertical/horizontal 1-3 casas; com general por perto qualquer distância). '+
   'Em "attack", "to" deve estar em "movimentosPossiveis" da peça em "from". Torre só atira até 3 de distância (custa 5 pedra) e destrói construção ou abate tropa inimiga. Ao pular casas em linha reta (vertical, horizontal ou diagonal) as casas do caminho também são tomadas. '+
-  'Regra de falência: se o seu dinheiro chegar a 0, sua nação é eliminada — nunca gaste tudo. Tome decisões razoáveis visando o objetivo do jogo.';}
+  'Cada tipo de tropa tem um limite (limiteDeTropasRestante) que só diminui quando uma tropa sua daquele tipo morre; em 0 você não pode mais recrutar aquele tipo. Regra de falência: se o seu dinheiro chegar a 0, sua nação é eliminada — nunca gaste tudo. Tome decisões razoáveis visando o objetivo do jogo.';}
 function aiAttack(pi,from,to,mode){const fromT=tiles[from],t=tiles[to];const p=players[pi];
   if(!fromT||!t||!fromT.soldier||fromT.owner!==pi||from===to)return;
   if(!reachable(from).has(to)||p.milUsed>=5)return;
@@ -848,7 +865,7 @@ function aiAttack(pi,from,to,mode){const fromT=tiles[from],t=tiles[to];const p=p
   if(type==='general')return;
   if(t.building==='wall'){t.building=null;p.milUsed++;flash(to);log('🤖 '+p.name+' derrubou uma parede com a tropa.');return;}
   p.milUsed++; const loser=t.owner;
-  if(mode==='eat'||mode==='both'){ if(t.soldier){t.soldier=0;flash(to);} else if(t.pop.length>0){removeCitizen(t);flash(to);} }
+  if(mode==='eat'||mode==='both'){ if(t.soldier){killSoldier(t);flash(to);} else if(t.pop.length>0){removeCitizen(t);flash(to);} }
   if(!t.soldier&&(mode==='take'||mode==='both'||t.pop.length===0)){animateMove(from,to,'conquer');t.owner=pi;if(t.pop.length===0)addCitizen(t);t.soldier=type;fromT.soldier=0;
     log('🤖 '+p.name+' tomou o território #'+(to+1)+(loser>=0?' de '+players[loser].name:'')+'!');checkElimination(loser);checkWin();}}
 function applyAIActions(pi,act){const p=players[pi]; if(!act)return;
