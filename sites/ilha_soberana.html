@@ -119,6 +119,13 @@ button.sel2{border-color:var(--gold);color:var(--gold)}
 #ctxMenu button{display:block;width:100%;text-align:left;background:none;border:none;color:var(--text);padding:10px;font-size:.82rem;cursor:pointer;border-radius:5px}
 #ctxMenu button:hover{background:var(--panel2)}
 #ctxMenu button:disabled{opacity:.35;cursor:not-allowed}
+.olIn{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:8px;font-size:.82rem;margin-bottom:8px}
+.olLbl{font-size:.74rem;color:var(--gold);font-weight:700;margin:6px 0 4px;display:block}
+#olCreate,#olStart{width:100%;padding:13px;background:var(--gold);border:none;border-radius:8px;color:#1a1408;font-weight:700;cursor:pointer;margin-top:10px}
+#olStart:disabled{opacity:.4;cursor:not-allowed}
+#olMsg{font-size:.8rem;color:var(--gold);margin-top:8px;min-height:1.2em}
+#onlineBar{display:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:.8rem}
+#tilePanel.locked button,#tilePanel.locked input,#tilePanel.locked select{pointer-events:none;opacity:.45}
 .legend{font-size:.72rem;color:var(--text-dim);line-height:1.5}
 .legend b{color:var(--text)}
 </style>
@@ -128,10 +135,29 @@ button.sel2{border-color:var(--gold);color:var(--gold)}
   <h1>Ilha Soberana</h1>
   <p>Escolha quantas nações e dê nome ao seu país e a você mesmo.</p>
   <p>💸 Regra: se o dinheiro de uma nação chegar a 0, ela é eliminada (falência).</p>
+  <div class="pcount" id="modeTabs"><button id="modeLocal" class="sel" onclick="setMode('local')" style="font-size:.85rem">📱 Mesmo dispositivo</button><button id="modeOnline" onclick="setMode('online')" style="font-size:.85rem">🌐 Online</button></div>
+  <div id="localPanel">
   <div class="pcount" id="pcount"><button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button></div>
   <div id="nameInputs"></div>
   <button id="startBtn">Fundar as nações</button>
   <button id="tutBtn">📖 Jogar o tutorial</button>
+  </div>
+  <div id="onlinePanel" style="display:none">
+    <button class="act" id="olResume" style="display:none;width:100%;margin-bottom:10px" onclick="resumeSaved()"></button>
+    <div id="olForm">
+      <input type="hidden" id="olUrl">
+      <label class="olLbl">Seu nome e o nome do seu país</label>
+      <div style="display:flex;gap:6px"><input class="olIn" id="olName" placeholder="Seu nome" value="Jogador"><input class="olIn" id="olNation" placeholder="Nome do país" value="Meu País"></div>
+      <label class="olLbl">Criar sala — máximo de jogadores</label>
+      <div class="pcount" id="olMax"><button data-n="2">2</button><button data-n="3">3</button><button data-n="4" class="sel">4</button></div>
+      <button id="olCreate" onclick="onlineEnter('create')">Criar sala</button>
+      <label class="olLbl" style="margin-top:14px">Ou entrar numa sala existente</label>
+      <div style="display:flex;gap:6px"><input class="olIn" id="olCode" placeholder="Código da sala" maxlength="6" style="text-transform:uppercase"><button class="act primary" style="margin-bottom:8px" onclick="onlineEnter('join')">Entrar</button></div>
+    </div>
+    <div id="olLobby" style="display:none"></div>
+    <div id="olMsg"></div>
+  </div>
+
 </div>
 <div id="tutOverlay"><div class="box"><h2>Tutorial interativo</h2>
 <p style="font-size:.85rem;color:var(--text-dim)">Isso vai abrir uma partida de verdade (você x um país vizinho) e ir te guiando passo a passo: clique nas coisas que o aviso pedir, na ordem, e o jogo avança sozinho. Cobre produção, construção, tropas, general, limite de tropas, torre e falência.</p>
@@ -141,6 +167,7 @@ button.sel2{border-color:var(--gold);color:var(--gold)}
 <div id="winOverlay"><h1 id="winText"></h1><button class="act primary" onclick="location.reload()">Nova partida</button></div>
 <div id="game">
   <header><h1>🏝️ Ilha Soberana</h1><div class="players" id="players"></div><button class="act" id="muteBtn" onclick="toggleSound()" title="Som">🔊</button></header>
+  <div id="onlineBar"></div>
   <div id="tutBanner" style="display:none;position:sticky;top:0;z-index:40;background:var(--gold);color:#1a1408;padding:9px 12px;border-radius:8px;margin-bottom:10px;font-size:.82rem;font-weight:600"></div>
   <div class="card" id="queue"></div>
   <div class="card" id="pending"></div>
@@ -293,7 +320,7 @@ function start(n){
 
 // ---------- Menu contextual, arrastar e varredura de caminho ----------
 let drag=null,justDragged=false,won=false,ctxAt=0;
-function canAct(){return !rolling&&!prisonLock&&!awaiting&&!(players[turn].ai&&players[turn].ai.enabled)&&!(tutorial&&turn===1);}
+function canAct(){return myTurnOK()&&!rolling&&!prisonLock&&!awaiting&&!(players[turn].ai&&players[turn].ai.enabled)&&!(tutorial&&turn===1);}
 function closeCtx(){const m=document.getElementById('ctxMenu');if(m)m.style.display='none';}
 function openCtx(i,ev){const t=tiles[i];const m=document.getElementById('ctxMenu');const tower=t.building==='tower';if(!t.soldier&&!tower)return;
   let h=t.soldier?`<div class="ttl">${UNITS[t.soldier].ico} ${UNITS[t.soldier].name} — #${i+1}</div>`:`<div class="ttl">🗼 Torre — #${i+1}</div>`;
@@ -364,7 +391,142 @@ function bankrupt(i){const p=players[i];if(!p.alive)return;p.alive=false;
 function checkBankruptcy(fromEnd){if(won)return;
   players.forEach((p,i)=>{if(p.alive&&p.money<=0)bankrupt(i);});
   if(!won&&!fromEnd&&!players[turn].alive){awaiting=false;prisonLock=false;closeCtx();document.getElementById('eventPanel').style.display='none';rotateTurn();}}
-function renderAll(){renderPlayers();renderTerr();renderTrack();renderTile();renderTradeSel();renderQueue();renderPending();renderTrucks();}
+
+// ---------- Modo online ----------
+let online=null;
+const SERVER_URL='https://ilha-soberana-servidor.onrender.com'; // servidor do modo online (fixo)
+const OL_SAVE='ilhaOnline';
+function esc(x){return String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function viewerIdx(){return online?online.slot:turn;}
+function myTurnOK(){return !online||turn===online.slot;}
+function notMyTurn(){if(myTurnOK())return false;addLogLine('⏳ Aguarde a sua vez.');return true;}
+function setMode(m){document.getElementById('localPanel').style.display=m==='local'?'block':'none';document.getElementById('onlinePanel').style.display=m==='online'?'block':'none';
+  document.getElementById('modeLocal').classList.toggle('sel',m==='local');document.getElementById('modeOnline').classList.toggle('sel',m==='online');}
+function olMsg(t){const e=document.getElementById('olMsg');if(e)e.textContent=t||'';}
+function wsUrl(u){u=(u||'').trim().replace(/\/+$/,'');if(!u)return null;if(/^wss?:\/\//.test(u))return u;if(/^https?:\/\//.test(u))return u.replace(/^http/,'ws');return (/^(localhost|127\.|192\.168\.|10\.)/.test(u)?'ws://':'wss://')+u;}
+function onlineConnect(url){return new Promise((res,rej)=>{let ws;try{ws=new WebSocket(url);}catch(e){return rej(new Error('Endereço do servidor inválido.'));}
+  const to=setTimeout(()=>{try{ws.close();}catch(e){}rej(new Error('Tempo esgotado ao conectar.'));},15000);
+  ws.onopen=()=>{clearTimeout(to);res(ws);};
+  ws.onerror=()=>{clearTimeout(to);rej(new Error('Não foi possível conectar ao servidor.'));};});}
+async function onlineConnectRetry(url,tries){let err;
+  for(let i=0;i<tries;i++){try{return await onlineConnect(url);}catch(e){err=e;if(i<tries-1){olMsg('Acordando o servidor… (tentativa '+(i+2)+'/'+tries+')');await sleep(4000);}}}
+  throw err;}
+function makeOnline(ws,url){return{ws,url,code:'',token:null,slot:-1,hostSlot:0,max:4,lobby:null,started:false,outLogs:[],iHadTurn:false,lastJson:'',syncT:null,reconT:null,gotState:false,reconnecting:false,leaving:false};}
+function startPing(){clearInterval(window.__pingT);window.__pingT=setInterval(()=>{if(online&&online.ws&&online.ws.readyState===1)online.ws.send('{"t":"ping"}');},25000);}
+function bindWs(ws){ws.onmessage=ev=>{let m;try{m=JSON.parse(ev.data);}catch(e){return;}handleServerMsg(m,ws);};ws.onclose=()=>onWsClose(ws);}
+function saveSession(){try{localStorage.setItem(OL_SAVE,JSON.stringify({url:online.url,code:online.code,token:online.token}));}catch(e){}}
+function clearSaved(){try{localStorage.removeItem(OL_SAVE);}catch(e){}window.__saved=null;const b=document.getElementById('olResume');if(b)b.style.display='none';}
+function showOnlineForm(){document.getElementById('olForm').style.display='block';document.getElementById('olLobby').style.display='none';}
+async function onlineEnter(kind){
+  const raw=document.getElementById('olUrl').value.trim();const url=wsUrl(raw);
+  const name=(document.getElementById('olName').value||'Jogador').replace(/[<>&"'`\\]/g,'').trim().slice(0,20)||'Jogador';
+  const nation=(document.getElementById('olNation').value||'Nação').replace(/[<>&"'`\\]/g,'').trim().slice(0,24)||'Nação';
+  if(!url){olMsg('Informe o endereço do servidor.');return;}
+  let code='';if(kind==='join'){code=document.getElementById('olCode').value.trim().toUpperCase();if(code.length<3){olMsg('Digite o código da sala.');return;}}
+  if(online){return;}
+  olMsg('Conectando…');
+  try{const ws=await onlineConnectRetry(url,6);online=makeOnline(ws,raw);bindWs(ws);startPing();
+    ws.send(JSON.stringify(kind==='create'?{t:'create',name,nation,max:window.__olMax||4}:{t:'join',code,name,nation}));olMsg('');}
+  catch(e){olMsg(e.message);}}
+async function resumeSaved(){const sv=window.__saved;if(!sv||online)return;olMsg('Reconectando…');
+  try{const ws=await onlineConnectRetry(wsUrl(SERVER_URL),6);online=makeOnline(ws,SERVER_URL);online.code=sv.code;online.token=sv.token;bindWs(ws);startPing();
+    ws.send(JSON.stringify({t:'resume',code:sv.code,token:sv.token}));olMsg('');}catch(e){olMsg(e.message);}}
+function onWsClose(ws){if(!online||online.ws!==ws||online.leaving)return;
+  if(!online.token){online=null;olMsg('Conexão perdida.');showOnlineForm();return;}
+  online.reconnecting=true;updateOnlineUI();clearTimeout(online.reconT);online.reconT=setTimeout(tryResume,2000);}
+async function tryResume(){if(!online||online.leaving)return;
+  try{const ws=await onlineConnect(wsUrl(online.url));online.ws=ws;bindWs(ws);ws.send(JSON.stringify({t:'resume',code:online.code,token:online.token}));}
+  catch(e){online.reconT=setTimeout(tryResume,3000);}}
+function handleServerMsg(m,ws){if(!online||online.ws!==ws)return;
+  if(m.t==='error'){
+    if(m.fatal||!online.lobby){olMsg(m.msg||'Erro');if(m.fatal)clearSaved();
+      if(document.getElementById('game').style.display==='block'){location.reload();return;}
+      online.leaving=true;try{ws.close();}catch(e){}online=null;showOnlineForm();return;}
+    if(online.started)addLogLine('⚠️ '+(m.msg||'Erro'));else olMsg(m.msg||'Erro');return;}
+  if(m.t==='joined'){online.token=m.token;online.code=m.code;online.reconnecting=false;if(m.started)online.started=true;saveSession();applyLobby(m);return;}
+  if(m.t==='lobby'){applyLobby(m);return;}
+  if(m.t==='started'){online.started=true;online.slot=m.you;olMsg('');
+    if(m.you===online.hostSlot){const n=m.players.length;buildNameInputs(n);
+      m.players.forEach((pl,i)=>{document.getElementById('nat'+i).value=pl.nation;document.getElementById('own'+i).value=pl.name;});
+      window.__n=n;online.gotState=true;start(n);}
+    else olMsg('Partida iniciando…');
+    return;}
+  if(m.t==='state'){applySnapshot(m);return;}}
+function applyLobby(m){online.lobby=m;online.slot=m.you;online.hostSlot=m.hostSlot;online.max=m.max;online.code=m.code;
+  if(!online.started)renderLobby();else updateOnlineUI();}
+function renderLobby(){const L=online.lobby;document.getElementById('olForm').style.display='none';
+  const el=document.getElementById('olLobby');el.style.display='block';const isHost=L.you===L.hostSlot;
+  const canLink=location.protocol.startsWith('http');
+  el.innerHTML=`<div style="text-align:center;margin:8px 0"><div style="font-size:.8rem;color:var(--text-dim)">Código da sala</div>
+    <div style="font-family:Cinzel,serif;font-size:2rem;letter-spacing:.3rem;color:var(--gold)">${esc(L.code)}</div>
+    <button class="act" onclick="copyText('${esc(L.code)}')">📋 Copiar código</button>
+    ${canLink?`<button class="act" onclick="copyText(inviteLink())">🔗 Copiar link</button>`:''}</div>
+    <span class="olLbl">Jogadores (${L.players.length}/${L.max})</span>`+
+    L.players.map(p=>`<div class="nameRow"><span class="dot" style="background:${COLORS[p.slot]}"></span><span style="flex:1;font-size:.85rem">${esc(p.nation)} — ${esc(p.name)}${p.slot===L.hostSlot?' 👑':''}${p.slot===L.you?' (você)':''}</span><span style="font-size:.7rem;color:${p.connected?'#7bd88f':'#ff6b6b'}">${p.connected?'online':'offline'}</span></div>`).join('')+
+    (isHost?`<button id="olStart" ${L.players.length<2?'disabled':''} onclick="olStart()">Iniciar partida (${L.players.length}/${L.max})</button>
+      <p style="font-size:.76rem;color:var(--text-dim)">Você criou a sala e decide quando começar. São necessários no mínimo 2 jogadores.</p>`
+      :`<p style="font-size:.82rem;color:var(--text-dim);text-align:center">⏳ Aguardando o criador da sala iniciar a partida…</p>`)+
+    `<button class="act" style="width:100%;margin-top:8px" onclick="olLeave()">Sair da sala</button>`;}
+function inviteLink(){return location.origin+location.pathname+'?sala='+encodeURIComponent(online.code)}
+function copyText(t){try{navigator.clipboard.writeText(t);olMsg('Copiado!');}catch(e){olMsg(t);}}
+function olStart(){if(online&&online.ws&&online.ws.readyState===1)online.ws.send('{"t":"start"}');}
+function olLeave(){if(!online)return;online.leaving=true;try{online.ws.send('{"t":"leave"}');online.ws.close();}catch(e){}clearSaved();location.reload();}
+
+function snapshotState(){const ov=document.getElementById('winOverlay');
+  return{players:players.map(p=>({...p,ai:{enabled:false,key:'',model:''}})),tiles,pos,turn,trucks,buildQueue,pendingTrades,idCounter,
+    dice:document.getElementById('dice').textContent,win:ov.style.display==='flex'?document.getElementById('winText').textContent:null};}
+function scheduleSync(){if(!online||!online.started)return;if(turn===online.slot)online.iHadTurn=true;if(!online.iHadTurn)return;
+  clearTimeout(online.syncT);online.syncT=setTimeout(sendState,100);}
+function sendState(){if(!online||!online.ws||online.ws.readyState!==1||!online.started||!players.length)return;
+  const js=JSON.stringify(snapshotState());
+  if(js===online.lastJson&&!online.outLogs.length){online.iHadTurn=turn===online.slot;return;}
+  online.lastJson=js;const logs=online.outLogs.splice(0);
+  online.ws.send('{"t":"state","logs":'+JSON.stringify(logs)+',"state":'+js+'}');
+  online.iHadTurn=turn===online.slot;}
+function enterGameUI(){document.getElementById('setup').style.display='none';document.getElementById('game').style.display='block';
+  document.getElementById('terr').style.gridTemplateColumns=`repeat(${N},minmax(20px,1fr))`;
+  const bw=document.getElementById('boardWrap');bw.scrollLeft=(bw.scrollWidth-bw.clientWidth)/2;}
+function pushAnim(from,to){const tl=document.querySelector('#terr .tile');if(!tl)return;const w=tl.offsetWidth+2,h=tl.offsetHeight+2;
+  animQ.push({to,dx:((from%N)-(to%N))*w,dy:(Math.floor(from/N)-Math.floor(to/N))*h});sfx('move');}
+function diffAnim(oT,nT){const lost=[];
+  oT.forEach((t,i)=>{if(t.soldier&&!(nT[i].soldier===t.soldier&&nT[i].owner===t.owner))lost.push(i);});
+  nT.forEach((t,i)=>{if(t.soldier&&!(oT[i].soldier===t.soldier&&oT[i].owner===t.owner)){
+    const k=lost.findIndex(j=>oT[j].soldier===t.soldier&&oT[j].owner===t.owner);if(k>=0)pushAnim(lost.splice(k,1)[0],i);}});}
+function applySnapshot(m){const st=m.state;if(!st||!st.players||!st.tiles)return;
+  if(!online.gotState){online.gotState=true;enterGameUI();}
+  const oldTurn=turn;
+  try{if(tiles.length===st.tiles.length)diffAnim(tiles,st.tiles);}catch(e){}
+  players=st.players;tiles=st.tiles;pos=st.pos;turn=st.turn;trucks=st.trucks||[];buildQueue=st.buildQueue||[];pendingTrades=st.pendingTrades||[];
+  if(st.idCounter)idCounter=Math.max(idCounter,st.idCounter);
+  if(!track.length)track=TRACK_DEF.map(t=>({...t}));
+  document.getElementById('dice').textContent=st.dice||'?';
+  if(st.win&&!won){won=true;document.getElementById('winText').textContent=st.win;document.getElementById('winOverlay').style.display='flex';sfx('win');}
+  soldierSel=null;towerSel=null;pendingAttack=null;closeCtx();document.getElementById('eventPanel').style.display='none';
+  (m.logs||[]).forEach(addLogLine);
+  if(oldTurn!==turn&&!m.resync)sfx('turn');
+  renderAll();
+  online.lastJson=JSON.stringify(snapshotState());
+  updateOnlineUI();}
+function updateOnlineUI(){if(!online||!online.started||!players.length)return;
+  const bar=document.getElementById('onlineBar');bar.style.display='block';
+  const my=online.slot,mine=turn===my,holder=players[turn],meP=players[my];
+  const L=online.lobby;const holderOff=!!(L&&L.players[turn]&&!L.players[turn].connected);
+  const meOn=!!(L&&L.players[my]&&L.players[my].connected);
+  bar.innerHTML=`🌐 Sala <b>${esc(online.code)}</b> · Você: <b style="color:${meP?meP.color:'#fff'}">${meP?esc(meP.name):''}</b> — `+
+    (!meP||!meP.alive?'<b>eliminado (assistindo)</b>':mine?'<b style="color:var(--gold)">✨ É a sua vez!</b>':`⏳ Vez de <b>${esc(holder.name)}</b>${holderOff?' <span style="color:#ff6b6b">(desconectado)</span>':''}`)+
+    (!mine&&holderOff&&meOn?' <button class="act" onclick="forceSkip()">Pular turno dele</button>':'')+
+    (online.reconnecting?' · <span style="color:#ff6b6b">reconectando…</span>':'');
+  document.getElementById('rollBtn').disabled=!mine||players[turn].hasRolled||rolling;
+  document.getElementById('endBtn').disabled=!mine;
+  document.getElementById('tilePanel').classList.toggle('locked',!mine);}
+function forceSkip(){if(!online||myTurnOK())return;const L=online.lobby;
+  if(!(L&&L.players[turn]&&!L.players[turn].connected)){addLogLine('O jogador da vez está conectado.');return;}
+  online.iHadTurn=true;try{tickTrucks();}catch(e){}tickEconomy(turn);checkBankruptcy(true);if(won)return;rotateTurn();}
+(function(){try{const sv=JSON.parse(localStorage.getItem(OL_SAVE)||'null');if(sv&&sv.token&&sv.code){window.__saved=sv;const b=document.getElementById('olResume');b.style.display='block';b.textContent='↩️ Voltar para a sala '+sv.code;}}catch(e){}
+  const q=new URLSearchParams(location.search).get('sala');if(q){setMode('online');document.getElementById('olCode').value=q.toUpperCase().slice(0,6);}
+  document.getElementById('olUrl').value=SERVER_URL;
+  window.__olMax=4;document.querySelectorAll('#olMax button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#olMax button').forEach(x=>x.classList.remove('sel'));b.classList.add('sel');window.__olMax=+b.dataset.n;});})();
+function renderAll(){renderPlayers();renderTerr();renderTrack();renderTile();renderTradeSel();renderQueue();renderPending();renderTrucks();if(online){updateOnlineUI();scheduleSync();}}
 function renderPlayers(){const el=document.getElementById('players');el.innerHTML='';
   players.forEach((p,i)=>{const d=document.createElement('div');d.className='pcard'+(i===turn?' active':'')+(!p.alive?' dead':'');
   const trend=(p.taxIncome||0)-(p.spent||0)>=0?'📈':'📉';
@@ -436,6 +598,7 @@ function renderTrack(pulse){const el=document.getElementById('track');el.innerHT
 function clickTile(i,ev){
   const t=tiles[i]; const me=turn;
   if(ev&&justDragged)return; closeCtx();
+  if(online&&turn!==online.slot){sel=i;renderAll();return;}
   if(prisonLock){log('Você está preso! Resolva a fiança antes de agir.');return;}
   if(rolling)return;
   if(towerSel!==null){towerFire(towerSel,i,me);towerSel=null;renderAll();return;}
@@ -468,7 +631,7 @@ function openAttackOptions(i){const m=document.getElementById('ctxMenu');const t
   let top=r.top-h-6;if(top<6)top=r.bottom+6;
   m.style.left=Math.max(6,Math.min(innerWidth-w-6,r.left+r.width/2-w/2))+'px';
   m.style.top=Math.max(6,Math.min(innerHeight-h-6,top))+'px';}
-function resolveAttack(mode){const me=turn;const p=players[me];const{from,to}=pendingAttack;const fromT=tiles[from],t=tiles[to];
+function resolveAttack(mode){if(notMyTurn())return;const me=turn;const p=players[me];const{from,to}=pendingAttack;const fromT=tiles[from],t=tiles[to];
   if(mode!=='cancel'){
     if(p.milUsed>=5){log('Limite de ações militares (5) atingido neste turno.');}
     else if(mode==='take'&&t.soldier){log('🛡️ Há uma peça defendendo o território — use "Comer peça" antes.');}
@@ -487,7 +650,7 @@ function resolveAttack(mode){const me=turn;const p=players[me];const{from,to}=pe
 
 function renderTile(){const el=document.getElementById('tilePanel');
   if(sel===null){el.innerHTML='<p style="color:var(--text-dim);font-size:.82rem">Nenhum quadrado selecionado.</p>';return;}
-  const t=tiles[sel]; const me=turn; const mine=t.owner===me;
+  const t=tiles[sel]; const me=viewerIdx(); const mine=t.owner===me;
   const jobIcon={unemployed:'😐',seller:'🛒',producer:'🔨',farmer:'🌾'};
   let h=`<div class="row"><span>Território</span><b>#${sel+1}</b></div>
   <div class="row"><span>Dono</span><b>${t.owner>=0?players[t.owner].name:'Neutro'}</b></div>
@@ -535,7 +698,7 @@ function renderTile(){const el=document.getElementById('tilePanel');
   el.innerHTML=h;}
 function findCitizenById(id){for(const t of tiles) for(const c of t.pop) if(c.id===id) return c; return null;}
 
-function setProduce(r){if(prisonLock)return;tiles[sel].produce=r;renderAll();advanceTutorial(1);}
+function setProduce(r){if(notMyTurn())return;if(prisonLock)return;tiles[sel].produce=r;renderAll();advanceTutorial(1);}
 function autoRequestTrucks(destIdx,cost){const destT=tiles[destIdx]; let sentAny=false;
   for(const res in cost){const need=cost[res]-(destT.stock[res]||0); if(need<=0)continue;
     const cands=tiles.map((tt,idx)=>({tt,idx})).filter(o=>o.tt.owner===turn&&o.idx!==destIdx&&(o.tt.stock[res]||0)>=need);
@@ -546,7 +709,7 @@ function autoRequestTrucks(destIdx,cost){const destT=tiles[destIdx]; let sentAny
     log('🚚 Sem '+res+' suficiente em #'+(destIdx+1)+' — caminhão automático saiu de #'+(cands[0].idx+1)+' trazendo '+need+' '+res+'.');
     sentAny=true;}
   return sentAny;}
-function build(kind){if(prisonLock){log('Preso! Ações bloqueadas.');return;} const t=tiles[sel];const p=players[turn];
+function build(kind){if(notMyTurn())return;if(prisonLock){log('Preso! Ações bloqueadas.');return;} const t=tiles[sel];const p=players[turn];
   if(p.buildUsed>=8){log('Limite de construções (8) atingido neste turno.');return;}
   const cost={wall:{wood:5},tower:{stone:15},farm:{wood:5},hospital:{stone:10,wood:5},house:{wood:10,stone:5}}[kind];
   const missing=Object.keys(cost).some(k=>(t.stock[k]||0)<cost[k]);
@@ -556,17 +719,17 @@ function build(kind){if(prisonLock){log('Preso! Ações bloqueadas.');return;} c
   for(const k in cost) t.stock[k]-=cost[k]; p.buildUsed++;
   t.building=kind; sfx('build'); log(players[turn].name+' construiu '+kind+' no território #'+(sel+1)+'.');
   renderAll(); advanceTutorial(2); if(kind==='wall') advanceTutorial(12);}
-function destroyBuilding(){if(prisonLock){log('Preso! Ações bloqueadas.');return;} const t=tiles[sel];const p=players[turn];
+function destroyBuilding(){if(notMyTurn())return;if(prisonLock){log('Preso! Ações bloqueadas.');return;} const t=tiles[sel];const p=players[turn];
   if(p.buildUsed>=8){log('Limite de construções atingido.');return;}
   if(!t.building){log('Nada para destruir.');return;}
   t.building=null; t.shop=null; p.buildUsed++; sfx('boom'); log('Construção destruída.'); renderAll();}
-function setTax(v){players[turn].tax=+v;document.getElementById('taxv').textContent=v+'%';renderPlayers();}
-function makeSoldier(type){type=UNITS[type]?type:'comum';
+function setTax(v){if(notMyTurn())return;players[turn].tax=+v;document.getElementById('taxv').textContent=v+'%';renderPlayers();}
+function makeSoldier(type){if(notMyTurn())return;type=UNITS[type]?type:'comum';
   if(prisonLock){log('Preso! Ações bloqueadas.');return;} const t=tiles[sel];const p=players[turn];const u=UNITS[type];
   if(p.quota[type]<=0){log('🚫 Limite esgotado: não dá mais para recrutar '+u.name.toLowerCase()+'.');return;}
   if(p.money<u.cost||t.citizens<1||t.soldier)return;
   p.money-=u.cost;p.spent+=u.cost;removeCitizen(t);t.soldier=type;sfx('recruit');log(players[turn].name+' recrutou: '+u.name+'.');renderAll();advanceTutorial(5);checkBankruptcy();}
-function produceMed(){if(prisonLock)return;const p=players[turn];if(p.money<20)return;p.money-=20;p.spent+=20;p.medicine+=p.medPenalty>0?1:2;log('Remédio produzido com dinheiro.');renderAll();checkBankruptcy();}
+function produceMed(){if(notMyTurn())return;if(prisonLock)return;const p=players[turn];if(p.money<20)return;p.money-=20;p.spent+=20;p.medicine+=p.medPenalty>0?1:2;log('Remédio produzido com dinheiro.');renderAll();checkBankruptcy();}
 
 function neighborsOf(i){const r=Math.floor(i/N),c=i%N;const list=[];if(c>0)list.push(i-1);if(c<N-1)list.push(i+1);if(r>0)list.push(i-N);if(r<N-1)list.push(i+N);return list;}
 function findPath(pi,src,dest){if(tiles[dest].owner!==pi)return null;
@@ -574,7 +737,7 @@ function findPath(pi,src,dest){if(tiles[dest].owner!==pi)return null;
   while(queue.length){const path=queue.shift();const node=path[path.length-1];if(node===dest)return path;
     for(const nb of neighborsOf(node)){ if(!visited.has(nb)&&tiles[nb].owner===pi){visited.add(nb);queue.push([...path,nb]);} } }
   return null;}
-function sendTruck(){if(prisonLock){log('Preso! Ações bloqueadas.');return;}
+function sendTruck(){if(notMyTurn())return;if(prisonLock){log('Preso! Ações bloqueadas.');return;}
   const res=document.getElementById('trkRes').value, amt=+document.getElementById('trkAmt').value, destNum=+document.getElementById('trkDest').value;
   const dest=destNum-1; const src=tiles[sel];
   if(!amt||amt<=0){log('Informe uma quantidade válida.');return;}
@@ -587,19 +750,19 @@ function sendTruck(){if(prisonLock){log('Preso! Ações bloqueadas.');return;}
   trucks.push({owner:turn,from:sel,to:dest,res,amt,path,step:0,turnsLeft});
   sfx('truck');log('🚚 Caminhão saiu de #'+(sel+1)+' para #'+(dest+1)+' com '+amt+' '+res+' ('+turnsLeft+' turno(s)).');
   renderAll();advanceTutorial(9);}
-function renderTrucks(){const el=document.getElementById('trucks');const mine=trucks.filter(tr=>tr.owner===turn);
+function renderTrucks(){const el=document.getElementById('trucks');const mine=trucks.filter(tr=>tr.owner===viewerIdx());
   if(!mine.length){el.innerHTML='<h2>🚚 Caminhões em trânsito</h2><p style="color:var(--text-dim);font-size:.8rem">Nenhum caminhão a caminho.</p>';return;}
   el.innerHTML='<h2>🚚 Caminhões em trânsito</h2>'+mine.map(tr=>`<div class="row"><span>#${tr.from+1} → #${tr.to+1}: ${tr.amt} ${tr.res} (em #${tr.path[tr.step]+1})</span><b>${tr.turnsLeft} turno(s)</b></div>`).join('');}
 
 function renderTradeSel(){const s=document.getElementById('trTarget');s.innerHTML='';
-  players.forEach((p,i)=>{if(i!==turn&&p.alive){const o=document.createElement('option');o.value=i;o.textContent=p.name;s.appendChild(o);}});}
-document.getElementById('trBtn').onclick=()=>{if(prisonLock){log('Preso! Ações bloqueadas.');return;}
+  players.forEach((p,i)=>{if(i!==viewerIdx()&&p.alive){const o=document.createElement('option');o.value=i;o.textContent=p.name;s.appendChild(o);}});}
+document.getElementById('trBtn').onclick=()=>{if(notMyTurn())return;if(prisonLock){log('Preso! Ações bloqueadas.');return;}
   const tgt=+document.getElementById('trTarget').value;
   const giveRes=document.getElementById('trGiveRes').value,giveAmt=+document.getElementById('trGiveAmt').value;
   const getRes=document.getElementById('trGetRes').value,getAmt=+document.getElementById('trGetAmt').value;
   pendingTrades.push({from:turn,to:tgt,giveRes,giveAmt,getRes,getAmt});
   log(players[turn].name+' propôs: vou dar '+giveAmt+' '+giveRes+' em troca de '+getAmt+' '+getRes+' de '+players[tgt].name+'.'); renderAll();};
-function renderPending(){const el=document.getElementById('pending');const mine=pendingTrades.filter(q=>q.to===turn);
+function renderPending(){const el=document.getElementById('pending');const mine=pendingTrades.filter(q=>q.to===viewerIdx());
   if(!mine.length){el.innerHTML='<h2>Trocas pendentes</h2><p style="color:var(--text-dim);font-size:.8rem">Nenhuma troca aguardando sua resposta.</p>';return;}
   el.innerHTML='<h2>Trocas pendentes</h2>'+mine.map(q=>{const real=pendingTrades.indexOf(q);
     return `<div class="row"><span>${players[q.from].name} vai dar ${q.giveAmt} ${q.giveRes} em troca de ${q.getAmt} ${q.getRes} seu</span>
@@ -608,7 +771,7 @@ function moveRes(pi,res,amt,sign){
   let remain=amt; const myTiles=tiles.filter(t=>t.owner===pi);
   if(sign<0){ for(const t of myTiles){ if(remain<=0)break; const take=Math.min(t.stock[res]||0,remain); t.stock[res]-=take; remain-=take; } }
   else{ if(myTiles.length) myTiles[0].stock[res]=(myTiles[0].stock[res]||0)+amt; }}
-function acceptTrade(i){const q=pendingTrades[i];const a=players[q.from],b=players[q.to];
+function acceptTrade(i){if(notMyTurn())return;const q=pendingTrades[i];const a=players[q.from],b=players[q.to];
   const aHas=q.giveRes==='money'||q.giveRes==='medicine'?a[q.giveRes]>=q.giveAmt:sumRes(q.from,q.giveRes)>=q.giveAmt;
   const bHas=q.getRes==='money'||q.getRes==='medicine'?b[q.getRes]>=q.getAmt:sumRes(q.to,q.getRes)>=q.getAmt;
   if(!aHas||!bHas){log('Troca cancelada: recursos insuficientes.');pendingTrades.splice(i,1);renderAll();return;}
@@ -617,10 +780,10 @@ function acceptTrade(i){const q=pendingTrades[i];const a=players[q.from],b=playe
   if(q.giveRes==='money'||q.giveRes==='medicine') b[q.giveRes]+=q.giveAmt; else moveRes(q.to,q.giveRes,q.giveAmt,1);
   if(q.getRes==='money'||q.getRes==='medicine') a[q.getRes]+=q.getAmt; else moveRes(q.from,q.getRes,q.getAmt,1);
   sfx('coin');log('Troca aceita entre '+a.name+' e '+b.name+'.');pendingTrades.splice(i,1);renderAll();checkBankruptcy();}
-function declineTrade(i){log('Troca recusada.');pendingTrades.splice(i,1);renderAll();}
+function declineTrade(i){if(notMyTurn())return;log('Troca recusada.');pendingTrades.splice(i,1);renderAll();}
 
 // ---------- Dados e Ilha Central (animados) ----------
-async function rollDice(){if(awaiting||rolling||players[turn].hasRolled)return;
+async function rollDice(){if(notMyTurn())return;if(awaiting||rolling||players[turn].hasRolled)return;
   players[turn].hasRolled=true;rolling=true;document.getElementById('rollBtn').disabled=true;
   const dEl=document.getElementById('dice');dEl.classList.add('rolling');
   for(let k=0;k<10;k++){dEl.textContent=1+Math.floor(Math.random()*6);sfx('tick');await sleep(70);}
@@ -653,12 +816,12 @@ function handleTile(i){const t=track[i];const p=players[turn];const ev=document.
       if(type==='comida'){p.foodPenalty=5;log('🌾 Escassez de comida em '+p.name+': produção reduzida pelos próximos 5 turnos.');}
       else{p.medPenalty=5;log('💊 Escassez de remédio em '+p.name+': produção reduzida pelos próximos 5 turnos.');}}}
   renderAll();}
-function resolveChoice(k){const p=players[turn];const r=CHOICE_POOL[k].fn(p);log(r||'Recursos insuficientes — decisão ignorada.');closeEvent();checkBankruptcy();}
-function payPrison(idx){const p=players[turn];const amt=Math.min(100,p.money);p.money-=amt;p.spent+=amt;players[idx].money+=amt;
+function resolveChoice(k){if(notMyTurn())return;const p=players[turn];const r=CHOICE_POOL[k].fn(p);log(r||'Recursos insuficientes — decisão ignorada.');closeEvent();checkBankruptcy();}
+function payPrison(idx){if(notMyTurn())return;const p=players[turn];const amt=Math.min(100,p.money);p.money-=amt;p.spent+=amt;players[idx].money+=amt;
   log(p.name+' pagou '+amt+'💰 a '+players[idx].name+' e foi solto.');prisonLock=false;closeEvent();checkBankruptcy();}
 function closeEvent(){awaiting=false;document.getElementById('eventPanel').style.display='none';renderAll();}
 
-function endTurn(){
+function endTurn(){if(notMyTurn())return;
   if(rolling)return;
   if(awaiting){log('Resolva o evento pendente antes de terminar o turno.');return;}
   if(!players[turn].hasRolled){log('É obrigatório rolar o dado antes de terminar o turno.');return;}
@@ -740,17 +903,18 @@ function tickEconomy(pi){const p=players[pi];if(!p.alive)return;
   else log(p.name+' — turno encerrado ('+totalCitizens+' cidadãos, '+sick+' doentes).');
   checkWin();}
 
-function renderQueue(){const el=document.getElementById('queue');const mine=buildQueue.filter(q=>q.player===turn);
+function renderQueue(){const el=document.getElementById('queue');const mine=buildQueue.filter(q=>q.player===viewerIdx());
   if(!mine.length){el.innerHTML='<h2>Pedidos de construção dos cidadãos</h2><p style="color:var(--text-dim);font-size:.8rem">Nenhum pedido pendente.</p>';return;}
   el.innerHTML='<h2>Pedidos de construção dos cidadãos</h2>'+mine.map(q=>{const real=buildQueue.indexOf(q);
     return `<div class="row"><span>Território #${q.tile+1} quer abrir uma <b>${q.kind}</b></span><span><button class="act" onclick="approveQueue(${real})">Aprovar</button> <button class="act" onclick="denyQueue(${real})">Negar</button></span></div>`;}).join('');}
-function approveQueue(i){const q=buildQueue[i];const t=tiles[q.tile];
+function approveQueue(i){if(notMyTurn())return;const q=buildQueue[i];const t=tiles[q.tile];
   if(t.building){log('Território já tem construção.');buildQueue.splice(i,1);renderAll();return;}
   t.building='shop'; const seller=t.pop.find(c=>c.job==='unemployed')||t.pop[0]; if(seller){seller.job='seller';t.shop={sellerId:seller.id,isOpen:true,sellRes:'food',price:5,salesLastTurn:0};}
   buildQueue.splice(i,1); log('Loja de '+(seller?seller.name:'?')+' aprovada no território #'+(q.tile+1)+'.'); renderAll();}
-function denyQueue(i){buildQueue.splice(i,1);log('Pedido negado.');renderAll();}
+function denyQueue(i){if(notMyTurn())return;buildQueue.splice(i,1);log('Pedido negado.');renderAll();}
 
-function log(m){const l=document.getElementById('log');const d=document.createElement('div');d.textContent=m;l.prepend(d);}
+function addLogLine(m){const l=document.getElementById('log');const d=document.createElement('div');d.textContent=m;l.prepend(d);}
+function log(m){addLogLine(m);if(online&&online.outLogs)online.outLogs.push(m);}
 function checkElimination(loserIdx){if(loserIdx<0||!players[loserIdx]||!players[loserIdx].alive)return;
   const stillOwns=tiles.some(t=>t.owner===loserIdx); if(stillOwns)return;
   players[loserIdx].alive=false; const winner=players[turn];
