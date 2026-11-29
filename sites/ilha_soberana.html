@@ -109,6 +109,15 @@ button.sel2{border-color:var(--gold);color:var(--gold)}
 #winOverlay{display:none;position:fixed;inset:0;background:rgba(5,10,7,.92);z-index:50;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:20px}
 #winOverlay h1{color:var(--gold);font-size:2rem}
 .zoomRow{display:flex;gap:6px;justify-content:center;margin-bottom:6px}
+.tile.drg{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}
+.tile.dragsrc .soldierWrap{opacity:.3}
+#dragGhost{position:fixed;width:84px;height:84px;pointer-events:none;z-index:300;transform:translate(-50%,-62%);container-type:inline-size;filter:drop-shadow(0 6px 6px rgba(0,0,0,.5))}
+#dragGhost .soldierWrap{bottom:0}
+#ctxMenu{position:fixed;z-index:120;background:var(--panel);border:1px solid var(--gold);border-radius:8px;padding:4px;box-shadow:0 6px 18px rgba(0,0,0,.6);display:none;min-width:160px}
+#ctxMenu .ttl{font-size:.68rem;color:var(--text-dim);padding:4px 10px 2px}
+#ctxMenu button{display:block;width:100%;text-align:left;background:none;border:none;color:var(--text);padding:10px;font-size:.82rem;cursor:pointer;border-radius:5px}
+#ctxMenu button:hover{background:var(--panel2)}
+#ctxMenu button:disabled{opacity:.35;cursor:not-allowed}
 .legend{font-size:.72rem;color:var(--text-dim);line-height:1.5}
 .legend b{color:var(--text)}
 </style>
@@ -126,6 +135,7 @@ button.sel2{border-color:var(--gold);color:var(--gold)}
 <p style="font-size:.85rem;color:var(--text-dim)">Isso vai abrir uma partida de verdade (você x um país vizinho) e ir te guiando passo a passo: clique nas coisas que o aviso pedir, na ordem, e o jogo avança sozinho.</p>
 <button class="act primary" style="margin-top:10px" onclick="startTutorial()">Começar</button>
 <button class="act" style="margin-top:6px" onclick="document.getElementById('tutOverlay').style.display='none'">Cancelar</button></div></div>
+<div id="ctxMenu"></div>
 <div id="winOverlay"><h1 id="winText"></h1><button class="act primary" onclick="location.reload()">Nova partida</button></div>
 <div id="game">
   <header><h1>🏝️ Ilha Soberana</h1><div class="players" id="players"></div><button class="act" id="muteBtn" onclick="toggleSound()" title="Som">🔊</button></header>
@@ -144,6 +154,8 @@ button.sel2{border-color:var(--gold);color:var(--gold)}
         <div><b>💂‍♂️ Soldado comum</b> — sem general: 1 casa na vertical/horizontal. Com general: 1 na diagonal e 1–2 na vertical/horizontal.</div>
         <div><b>⚔️ Soldado especial</b> — sem general: 1–2 casas na diagonal. Com general: quantas casas quiser na diagonal.</div>
         <div><b>👮 Soldado discreto</b> — ignora o general. Move em L, como o cavalo do xadrez (pula paredes e peças).</div>
+      <div style="margin-top:4px"><b>➡️ Pulo em linha reta</b> — ao pular casas na vertical, horizontal ou diagonal, as casas do caminho também são tomadas.</div>
+        <div><b>🗼 Torre</b> — destrói construções ou abate tropas inimigas em até 3 casas (5🪨).</div>
       </div></div>
     </div>
     <div>
@@ -270,6 +282,66 @@ function start(n){
   if(players[turn].ai&&players[turn].ai.enabled) setTimeout(runAITurn,700);
   else if(tutorial&&turn===1) setTimeout(runTutorialBot,700);
 }
+
+// ---------- Menu contextual, arrastar e varredura de caminho ----------
+let drag=null,justDragged=false,won=false,ctxAt=0;
+function canAct(){return !rolling&&!prisonLock&&!awaiting&&!(players[turn].ai&&players[turn].ai.enabled)&&!(tutorial&&turn===1);}
+function closeCtx(){const m=document.getElementById('ctxMenu');if(m)m.style.display='none';}
+function openCtx(i,ev){const t=tiles[i];const m=document.getElementById('ctxMenu');if(!t.soldier)return;
+  const gen=t.soldier==='general';
+  let h=`<div class="ttl">${UNITS[t.soldier].ico} ${UNITS[t.soldier].name} — #${i+1}</div>`;
+  h+=`<button onclick="ctxMove(${i})">${gen?'🚶 Mover':'⚔️ Mover/Atacar'}</button>`;
+  if(t.building==='tower')h+=`<button onclick="ctxTower(${i})">🎯 Atirar com a torre (5🪨)</button>`;
+  m.innerHTML=h;m.style.display='block';ctxAt=Date.now();
+  const w=m.offsetWidth,hh=m.offsetHeight;
+  m.style.left=Math.max(6,Math.min(innerWidth-w-6,ev.clientX+6))+'px';
+  m.style.top=Math.max(6,Math.min(innerHeight-hh-6,ev.clientY+6))+'px';}
+function ctxMove(i){closeCtx();soldierSel=i;renderAll();log('Selecione um quadrado destacado (ou arraste a peça).');}
+function ctxTower(i){closeCtx();towerSel=i;renderAll();log('Selecione um alvo em até 3 blocos.');}
+document.addEventListener('click',e=>{if(Date.now()-ctxAt<80)return;if(!e.target.closest('#ctxMenu')&&!e.target.closest('.tile')){closeCtx();if(pendingAttack){pendingAttack=null;soldierSel=null;renderAll();}}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeCtx();if(soldierSel!==null||towerSel!==null||pendingAttack){soldierSel=null;towerSel=null;pendingAttack=null;renderAll();}}});
+
+function startDrag(ev,i){if(ev.button>0)return;const t=tiles[i];
+  if(!(t.owner===turn&&t.soldier&&canAct()&&soldierSel===null&&towerSel===null&&!pendingAttack))return;
+  drag={i,x:ev.clientX,y:ev.clientY,on:false,ghost:null};
+  window.addEventListener('pointermove',dragMove);window.addEventListener('pointerup',dragEnd);window.addEventListener('pointercancel',cleanupDrag);}
+function dragMove(ev){if(!drag)return;
+  if(!drag.on){if(Math.hypot(ev.clientX-drag.x,ev.clientY-drag.y)<8)return;
+    drag.on=true;closeCtx();
+    const g=document.createElement('div');g.id='dragGhost';g.innerHTML=unitHTML(tiles[drag.i],null);document.body.appendChild(g);drag.ghost=g;
+    const rs=reachable(drag.i);
+    [...document.querySelectorAll('#terr .tile')].forEach((el,k)=>{if(rs.has(k))el.classList.add('reach');if(k===drag.i)el.classList.add('dragsrc');});}
+  drag.ghost.style.left=ev.clientX+'px';drag.ghost.style.top=ev.clientY+'px';}
+function cleanupDrag(){window.removeEventListener('pointermove',dragMove);window.removeEventListener('pointerup',dragEnd);window.removeEventListener('pointercancel',cleanupDrag);
+  if(drag&&drag.ghost)drag.ghost.remove();
+  document.querySelectorAll('#terr .tile.reach,#terr .tile.dragsrc').forEach(el=>el.classList.remove('reach','dragsrc'));
+  const d=drag;drag=null;return d;}
+function dragEnd(ev){const d=cleanupDrag();if(!d||!d.on)return;
+  justDragged=true;setTimeout(()=>justDragged=false,80);
+  const el=document.elementFromPoint(ev.clientX,ev.clientY);const tEl=el&&el.closest('#terr .tile');if(!tEl)return;
+  const idx=[...tEl.parentNode.children].indexOf(tEl);if(idx===d.i)return;
+  soldierSel=d.i;clickTile(idx,null);}
+
+function sweepPath(from,to){const pi=tiles[from].owner;
+  const r1=Math.floor(from/N),c1=from%N,r2=Math.floor(to/N),c2=to%N,dr=r2-r1,dc=c2-c1;
+  const dist=Math.max(Math.abs(dr),Math.abs(dc));
+  if(dist<2||!(dr===0||dc===0||Math.abs(dr)===Math.abs(dc)))return 0;
+  const sr=Math.sign(dr),sc=Math.sign(dc);let n=0;const losers=new Set();
+  for(let k=1;k<dist;k++){const idx=(r1+sr*k)*N+c1+sc*k;const m=tiles[idx];
+    if(m.owner!==pi){if(m.owner>=0)losers.add(m.owner);m.owner=pi;if(m.pop.length===0)addCitizen(m);n++;}}
+  if(n){log('🏴 '+UNITS[tiles[from].soldier].name+' tomou '+n+' casa(s) no caminho.');losers.forEach(l=>checkElimination(l));checkWin();}
+  return n;}
+function towerFire(from,to,pi){const T=tiles[from],t=tiles[to];const p=players[pi];
+  if(!T||!t||T.building!=='tower'||T.owner!==pi)return false;
+  const dist=manhattan(from,to);
+  if(dist<1||dist>3){log('Fora do alcance da torre (3 blocos).');return false;}
+  if(T.stock.stone<5){log('Sem pedra suficiente na torre para munição (5🪨).');return false;}
+  if(t.soldier){
+    if(t.owner===pi){log('🚫 Fogo amigo bloqueado: a torre não atira em tropas suas.');return false;}
+    T.stock.stone-=5;const nm=UNITS[t.soldier].name.toLowerCase();t.soldier=0;flash(to,'boom');
+    log('💥 A torre de '+p.name+' abateu '+nm+(t.owner>=0?' de '+players[t.owner].name:'')+'!');return true;}
+  if(t.building){T.stock.stone-=5;const was=t.building;t.building=null;t.shop=null;flash(to,'boom');log('💥 A torre destruiu um(a) '+was+'!');return true;}
+  log('Nada para destruir ali.');return false;}
 function renderAll(){renderPlayers();renderTerr();renderTrack();renderTile();renderTradeSel();renderQueue();renderPending();renderTrucks();}
 function renderPlayers(){const el=document.getElementById('players');el.innerHTML='';
   players.forEach((p,i)=>{const d=document.createElement('div');d.className='pcard'+(i===turn?' active':'')+(!p.alive?' dead':'');
@@ -304,7 +376,7 @@ function moveDesc(i){const ty=tiles[i].soldier;if(!ty)return'';const g=ty!=='dis
     especial:g?'✅ General por perto: qualquer distância na diagonal.':'Diagonal 1–2 casas (general por perto: diagonal ilimitada).',
     discreto:'Em L (cavalo do xadrez), sem influência do general.'}[ty];
   return `<div style="font-size:.7rem;color:var(--text-dim);margin-top:4px">Movimento: ${m}</div>`;}
-function animateMove(from,to,kind){sfx(kind||'move');const tl=document.querySelector('#terr .tile');if(!tl)return;
+function animateMove(from,to,kind){sfx(kind||'move');if(sweepPath(from,to)&&kind!=='conquer')sfx('conquer');const tl=document.querySelector('#terr .tile');if(!tl)return;
   const w=tl.offsetWidth+2,h=tl.offsetHeight+2;
   animQ.push({to,dx:((from%N)-(to%N))*w,dy:(Math.floor(from/N)-Math.floor(to/N))*h});}
 function flash(i,k){flashQ.push(i);sfx(k||'clang');}
@@ -323,7 +395,7 @@ function renderTerr(){const el=document.getElementById('terr');el.innerHTML='';c
   if(t.soldier&&t.owner>=0){const an=anims.find(a=>a.to===i);
     d.innerHTML+=unitHTML(t,an);}
   else if(t.citizens>0&&t.owner>=0)d.innerHTML+=`<div class="peg" style="background:${players[t.owner].color}"></div>`;
-  d.onclick=()=>clickTile(i); el.appendChild(d);});
+  d.onclick=ev=>clickTile(i,ev); if(t.soldier&&t.owner===turn){d.classList.add('drg');d.addEventListener('pointerdown',ev=>startDrag(ev,i));} el.appendChild(d);});
   prevOwner=tiles.map(t=>t.owner);prevBuild=tiles.map(t=>t.building);}
 function shade(hex,f){const n=parseInt(hex.slice(1),16);return '#'+[n>>16,(n>>8)&255,n&255].map(v=>Math.round(v*f).toString(16).padStart(2,'0')).join('');}
 function unitHTML(t,an){const ty=t.soldier,col=players[t.owner].color;let sh='background:'+col;
@@ -336,17 +408,12 @@ function renderTrack(pulse){const el=document.getElementById('track');el.innerHT
   track.forEach((t,i)=>{const d=document.createElement('div');d.className='ttile '+t.t+(pulse===i?' pulse':'');d.innerHTML=`<div>${t.icon}</div><div>${t.label}</div><div class="toks"></div>`;
   const toks=d.querySelector('.toks');pos.forEach((p,pi)=>{if(p===i&&players[pi].alive){const k=document.createElement('div');k.className='tk';k.style.background=players[pi].color;toks.appendChild(k);}});el.appendChild(d);});}
 
-function clickTile(i){
+function clickTile(i,ev){
   const t=tiles[i]; const me=turn;
+  if(ev&&justDragged)return; closeCtx();
   if(prisonLock){log('Você está preso! Resolva a fiança antes de agir.');return;}
   if(rolling)return;
-  if(towerSel!==null){const dist=manhattan(towerSel,i);
-    if(dist<1||dist>3){log('Fora do alcance da torre (3 blocos).');towerSel=null;renderAll();return;}
-    if(tiles[towerSel].stock.stone<5){log('Sem pedra suficiente na torre para munição (5🪨).');towerSel=null;renderAll();return;}
-    tiles[towerSel].stock.stone-=5;
-    if(t.building){const was=t.building;t.building=null;t.shop=null;flash(i,'boom');log('💥 A torre destruiu um(a) '+was+'!');}
-    else log('Nada para destruir ali.');
-    towerSel=null;renderAll();return;}
+  if(towerSel!==null){towerFire(towerSel,i,me);towerSel=null;renderAll();return;}
   if(soldierSel!==null){const from=tiles[soldierSel];
     if(!(from.soldier&&from.owner===me)){soldierSel=null;renderAll();return;}
     if(!reachable(soldierSel).has(i)){log('🚫 '+UNITS[from.soldier].name+' não alcança esse quadrado (veja o movimento da peça).');soldierSel=null;renderAll();return;}
@@ -359,16 +426,23 @@ function clickTile(i){
       log('🎖️ O general não captura peças nem ataca territórios.');soldierSel=null;renderAll();return;}
     if(t.building==='wall'){t.building=null;flash(i);log('⚔️ Soldado derrubou uma parede!');soldierSel=null;renderAll();return;}
     if(t.owner===-1&&t.citizens===0&&!t.soldier&&!t.building){animateMove(soldierSel,i,'conquer');t.owner=me;addCitizen(t);from.soldier=0;t.soldier=type;log(players[me].name+' ocupou terra neutra.');soldierSel=null;checkWin();renderAll();return;}
-    pendingAttack={from:soldierSel,to:i}; openAttackOptions(); return;}
+    pendingAttack={from:soldierSel,to:i}; openAttackOptions(i); return;}
   sel=i; sfx('click'); renderAll();
+  if(ev&&t.owner===me&&t.soldier&&canAct())openCtx(i,ev);
   if(t.owner===turn) advanceTutorial(0);
 }
-function openAttackOptions(){const el=document.getElementById('eventPanel');el.style.display='block';
-  el.innerHTML='<b>Ataque a território</b><div class="opts">'+
-  '<button class="act primary" onclick="resolveAttack(\'eat\')">Comer peça</button>'+
-  '<button class="act primary" onclick="resolveAttack(\'take\')">Tomar território</button>'+
-  '<button class="act primary" onclick="resolveAttack(\'both\')">Comer peça e tomar território</button>'+
-  '<button class="act" onclick="resolveAttack(\'cancel\')">Cancelar</button></div>';}
+function openAttackOptions(i){const m=document.getElementById('ctxMenu');const t=tiles[i];
+  const guarded=!!t.soldier;
+  m.innerHTML=`<div class="ttl">Ataque ao território #${i+1}</div>`+
+   `<button onclick="resolveAttack('eat')">⚔️ Comer peça</button>`+
+   `<button ${guarded?'disabled title="Há uma peça defendendo — coma-a antes"':''} onclick="resolveAttack('take')">🏴 Tomar território</button>`+
+   `<button onclick="resolveAttack('both')">⚔️🏴 Comer peça e tomar território</button>`+
+   `<button onclick="resolveAttack('cancel')">✖ Cancelar</button>`;
+  m.style.display='block';ctxAt=Date.now();
+  const el=document.querySelectorAll('#terr .tile')[i];const r=el.getBoundingClientRect();const w=m.offsetWidth,h=m.offsetHeight;
+  let top=r.top-h-6;if(top<6)top=r.bottom+6;
+  m.style.left=Math.max(6,Math.min(innerWidth-w-6,r.left+r.width/2-w/2))+'px';
+  m.style.top=Math.max(6,Math.min(innerHeight-h-6,top))+'px';}
 function resolveAttack(mode){const me=turn;const p=players[me];const{from,to}=pendingAttack;const fromT=tiles[from],t=tiles[to];
   if(mode!=='cancel'){
     if(p.milUsed>=5){log('Limite de ações militares (5) atingido neste turno.');}
@@ -384,7 +458,7 @@ function resolveAttack(mode){const me=turn;const p=players[me];const{from,to}=pe
       advanceTutorial(8);
     }
   }
-  document.getElementById('eventPanel').style.display='none'; soldierSel=null; pendingAttack=null; renderAll();}
+  closeCtx(); soldierSel=null; pendingAttack=null; renderAll();}
 
 function renderTile(){const el=document.getElementById('tilePanel');
   if(sel===null){el.innerHTML='<p style="color:var(--text-dim);font-size:.82rem">Nenhum quadrado selecionado.</p>';return;}
@@ -652,10 +726,10 @@ function checkElimination(loserIdx){if(loserIdx<0||!players[loserIdx]||!players[
   players[loserIdx].money=0;players[loserIdx].medicine=0;
   pendingTrades=pendingTrades.filter(q=>q.from!==loserIdx&&q.to!==loserIdx);
   log('💀 '+players[loserIdx].name+' foi eliminada! '+winner.name+' herdou seus recursos.');}
-function checkWin(){const alive=players.filter(p=>p.alive);
-  if(alive.length===1){document.getElementById('winText').textContent='🏆 '+alive[0].name+' dominou a ilha inteira!';document.getElementById('winOverlay').style.display='flex';sfx('win');return;}
+function checkWin(){if(won)return;const alive=players.filter(p=>p.alive);
+  if(alive.length===1){document.getElementById('winText').textContent='🏆 '+alive[0].name+' dominou a ilha inteira!';won=true;document.getElementById('winOverlay').style.display='flex';sfx('win');return;}
   const owners=new Set(tiles.filter(t=>t.owner>=0).map(t=>t.owner));
-  if(owners.size===1&&!tiles.some(t=>t.owner===-1)){const w=[...owners][0];document.getElementById('winText').textContent='🏆 '+players[w].name+' dominou a ilha inteira!';document.getElementById('winOverlay').style.display='flex';sfx('win');}}
+  if(owners.size===1&&!tiles.some(t=>t.owner===-1)){const w=[...owners][0];document.getElementById('winText').textContent='🏆 '+players[w].name+' dominou a ilha inteira!';won=true;document.getElementById('winOverlay').style.display='flex';sfx('win');}}
 
 // ---------- Tutorial interativo ----------
 let tutorial=false, tutorialStep=0;
@@ -740,7 +814,7 @@ function buildPrompt(state){return 'Você controla a nação "'+state.voce+'" nu
   'Tropas: general (custa 200, 1 casa em qualquer direção, NÃO captura, pode ser capturado, e dentro de 3 casas melhora as outras peças suas), '+
   'comum (100; vertical/horizontal 1 casa; com general por perto também diagonal 1 e vertical/horizontal até 2), '+
   'especial (150; diagonal 1-2; com general por perto diagonal ilimitada), discreto (150; move em L como cavalo de xadrez, ignora general e paredes). '+
-  'Em "attack", "to" deve estar em "movimentosPossiveis" da peça em "from". Torre só atira até 3 de distância. '+
+  'Em "attack", "to" deve estar em "movimentosPossiveis" da peça em "from". Torre só atira até 3 de distância (custa 5 pedra) e destrói construção ou abate tropa inimiga. Ao pular casas em linha reta (vertical, horizontal ou diagonal) as casas do caminho também são tomadas. '+
   'Tome decisões razoáveis visando o objetivo do jogo.';}
 function aiAttack(pi,from,to,mode){const fromT=tiles[from],t=tiles[to];const p=players[pi];
   if(!fromT||!t||!fromT.soldier||fromT.owner!==pi||from===to)return;
@@ -761,9 +835,7 @@ function applyAIActions(pi,act){const p=players[pi]; if(!act)return;
   if(act.recruitTile!=null&&tiles[act.recruitTile]&&tiles[act.recruitTile].owner===pi){const old=sel;sel=act.recruitTile;makeSoldier(UNITS[act.recruitType]?act.recruitType:'comum');sel=old;}
   if(act.produceMedicine) produceMed();
   if(act.towerShot&&tiles[act.towerShot.from]&&tiles[act.towerShot.from].owner===pi&&tiles[act.towerShot.from].building==='tower'){
-    const from=act.towerShot.from,toI=act.towerShot.to,dist=manhattan(from,toI);
-    if(dist>=1&&dist<=3&&tiles[from].stock.stone>=5){tiles[from].stock.stone-=5;
-      if(tiles[toI].building){log('💥 IA: torre de '+p.name+' destruiu um(a) '+tiles[toI].building+'!');tiles[toI].building=null;tiles[toI].shop=null;flash(toI,'boom');}}}
+    towerFire(act.towerShot.from,act.towerShot.to,pi);}
   if(act.attack&&tiles[act.attack.from]) aiAttack(pi,act.attack.from,act.attack.to,act.attack.mode||'eat');
   if(act.trade&&typeof act.trade.to==='number'&&players[act.trade.to]&&act.trade.to!==pi){
     pendingTrades.push({from:pi,to:act.trade.to,giveRes:act.trade.giveRes,giveAmt:act.trade.giveAmt,getRes:act.trade.getRes,getAmt:act.trade.getAmt});
