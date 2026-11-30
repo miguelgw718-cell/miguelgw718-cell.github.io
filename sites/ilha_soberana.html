@@ -158,7 +158,7 @@ button.sel2{border-color:var(--gold);color:var(--gold)}
       <div class="boardWrap" id="boardWrap"><div id="terrFrame"><div class="cmp n">N</div><div class="cmp s">S</div><div class="cmp o">O</div><div class="cmp l">L</div><div id="terr"></div></div></div>
       <div id="tilePanel"></div>
       <div class="card" style="margin:12px 0 0"><h2>Tropas</h2><div class="legend">
-        <div><b>🎖️ General</b> — 1 casa em qualquer direção. Não captura, mas pode ser capturado. Muda o movimento das suas peças num raio de 3 casas.</div>
+        <div><b>🎖️ General</b> — 1 casa em qualquer direção, mas só dentro do território do seu dono (não sai para terra neutra nem inimiga). Não captura, mas pode ser capturado. Muda o movimento das suas peças num raio de 3 casas.</div>
         <div><b>💂‍♂️ Soldado comum</b> — sem general: 1 casa na vertical/horizontal. Com general: 1 na diagonal e 1–2 na vertical/horizontal.</div>
         <div><b>⚔️ Soldado especial</b> — sem general: 1–2 casas na diagonal. Com general: quantas casas quiser na diagonal.</div>
         <div><b>👮 Soldado discreto</b> — ignora o general. Move em L, como o cavalo do xadrez (pula paredes e peças).</div>
@@ -455,14 +455,14 @@ function reachable(from){const set=new Set();const type=tiles[from].soldier;if(!
     if(tiles[rr*N+cc].sunk)break;
     if(s>1){const m=tiles[(r+dr*(s-1))*N+c+dc*(s-1)];if(m.building==='wall')break;if(m.soldier&&++jumped>(g?1:0))break;}
     set.add(rr*N+cc);}});
-  if(type==='general')line(ORTH.concat(DIAG),1);
+  if(type==='general'){const po=sOwn(tiles[from]);line(ORTH.concat(DIAG),1);[...set].forEach(k=>{if(!friendly(tiles[k],po))set.delete(k);});}
   else if(type==='comum'){if(g){line(DIAG,1);line(ORTH,2);}else line(ORTH,1);}
   else if(type==='especial'){line(DIAG,g?99:2);}
   else if(type==='rapido'){line(ORTH,g?99:3);}
   else if(type==='discreto'){[[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]].forEach(([dr,dc])=>{const rr=r+dr,cc=c+dc;if(rr>=0&&cc>=0&&rr<N&&cc<N&&!tiles[rr*N+cc].sunk)set.add(rr*N+cc);});}
   return set;}
 function moveDesc(i){const ty=tiles[i].soldier;if(!ty)return'';const g=ty!=='discreto'&&ty!=='general'&&nearGeneral(i);
-  const m={general:'1 casa em qualquer direção; não captura; fortalece aliados a 3 casas.',
+  const m={general:'1 casa em qualquer direção, só dentro do território do dono; não captura; fortalece aliados a 3 casas.',
     comum:g?'✅ General por perto: diagonal 1 + vertical/horizontal 1–2.':'Vertical/horizontal 1 casa (general por perto amplia).',
     especial:g?'✅ General por perto: qualquer distância na diagonal.':'Diagonal 1–2 casas (general por perto: diagonal ilimitada).',
     discreto:'Em L (cavalo do xadrez), sem influência do general.',
@@ -515,8 +515,7 @@ function clickTile(i,ev){
       if(t.soldier){log('Já existe uma peça sua ali.');soldierSel=null;renderAll();return;}
       animateMove(soldierSel,i);from.soldier=0;t.soldier=type;log(UNITS[type].name+' se moveu dentro do território.');soldierSel=null;renderAll();advanceTutorial(6);return;}
     if(type==='general'){
-      if(t.owner===-1&&t.citizens===0&&!t.soldier&&!t.building){animateMove(soldierSel,i,'conquer');t.owner=me;addCitizen(t);from.soldier=0;t.soldier=type;log(players[me].name+' ocupou terra neutra com o general.');soldierSel=null;checkWin();renderAll();return;}
-      log('🎖️ O general não captura peças nem ataca territórios.');soldierSel=null;renderAll();return;}
+      log('🎖️ O general só anda dentro do território do seu dono e não captura nem ataca.');soldierSel=null;renderAll();return;}
     if(t.building==='wall'&&t.owner!==me){t.building=null;flash(i);log('⚔️ Soldado derrubou uma parede!');soldierSel=null;renderAll();return;}
     if(t.owner===-1&&t.citizens===0&&!t.soldier&&!t.building){animateMove(soldierSel,i,'conquer');t.owner=me;addCitizen(t);from.soldier=0;t.soldier=type;log(players[me].name+' ocupou terra neutra.');soldierSel=null;checkWin();renderAll();return;}
     pendingAttack={from:soldierSel,to:i}; openAttackOptions(i); return;}
@@ -928,7 +927,7 @@ function buildPrompt(state){return 'Você controla a nação "'+state.voce+'" nu
   '"produceMedicine":true|false,'+
   '"trade":{"to":indice_do_pais,"giveRes":"...","giveAmt":numero,"getRes":"...","getAmt":numero}|null,'+
   '"acceptTrades":[indices],"declineTrades":[indices]}. '+
-  'Tropas: general (custa 200, 1 casa em qualquer direção, NÃO captura, pode ser capturado, e dentro de 3 casas melhora as outras peças suas), '+
+  'Tropas: general (custa 200, 1 casa em qualquer direção mas SÓ dentro de territórios do próprio dono (nunca neutros ou inimigos), NÃO captura, pode ser capturado, e dentro de 3 casas melhora as outras peças suas), '+
   'comum (100; vertical/horizontal 1 casa; com general por perto também diagonal 1 e vertical/horizontal até 2), '+
   'especial (150; diagonal 1-2; com general por perto diagonal ilimitada), discreto (150; move em L como cavalo de xadrez, ignora general e paredes), rapido (150; vertical/horizontal 1-3 casas; com general por perto qualquer distância). '+
   'Em "attack", "to" deve estar em "movimentosPossiveis" da peça em "from". Torre só atira até 3 de distância (custa 5 pedra) e destrói construção ou abate tropa inimiga. Ao pular casas em linha reta (vertical, horizontal ou diagonal) as casas do caminho também são tomadas. '+
@@ -940,8 +939,8 @@ function aiAttack(pi,from,to,mode){const fromT=tiles[from],t=tiles[to];const p=p
   if(mode==='occupy'||mode==='recover'){stationOcc(pi,from,to,mode);return;}
   const type=fromT.soldier;
   if(friendly(t,pi)){if(t.soldier)return;animateMove(from,to);fromT.soldier=0;t.soldier=type;p.milUsed++;return;}
-  if(t.owner===-1&&t.citizens===0&&!t.soldier&&!t.building){animateMove(from,to,'conquer');t.owner=pi;addCitizen(t);fromT.soldier=0;t.soldier=type;p.milUsed++;log('🤖 '+p.name+' ocupou terra neutra.');checkWin();return;}
   if(type==='general')return;
+  if(t.owner===-1&&t.citizens===0&&!t.soldier&&!t.building){animateMove(from,to,'conquer');t.owner=pi;addCitizen(t);fromT.soldier=0;t.soldier=type;p.milUsed++;log('🤖 '+p.name+' ocupou terra neutra.');checkWin();return;}
   if(t.building==='wall'&&t.owner!==pi){t.building=null;p.milUsed++;flash(to);log('🤖 '+p.name+' derrubou uma parede com a tropa.');return;}
   p.milUsed++; const loser=t.owner;
   if(mode==='eat'||mode==='both'){ eatJumped(from,to); if(t.soldier){killSoldier(t);flash(to);} else if(t.pop.length>0){removeCitizen(t);flash(to);} }
