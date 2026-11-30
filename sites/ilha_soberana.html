@@ -167,7 +167,7 @@ button.sel2{border-color:var(--gold);color:var(--gold)}
         <div style="margin-top:4px"><b>➡️ Pulo em linha reta</b> — ao pular casas na vertical, horizontal ou diagonal, as casas do caminho também são tomadas.</div>
         <div><b>🗼 Torre</b> — destrói construções ou abate tropas inimigas em até 3 casas (5🪨). Clique no território da torre e escolha "Atirar bola".</div>
         <div style="margin-top:4px"><b>🚧 Bloqueio</b> — soldados bloqueiam o caminho: só o 👮 discreto pula peças. Com general por perto dá para passar por 1 soldado e ir até o 2º (limite); ao comer o 2º, o 1º também é comido.</div>
-        <div><b>🚩 Ocupação</b> — em vez de tomar, o soldado pode ocupar um território (listras diagonais). O ocupador co-gerencia a casa, ambos recebem a produção, o dono paga uma taxa (definida pelo ocupador) para construir/destruir ali, e o ocupador pode anexar. O dono recupera com "Recuperar casa ocupada".</div>
+        <div><b>🚩 Ocupação</b> — em vez de tomar, o soldado pode ocupar um território (listras diagonais); ao pular várias casas em linha reta, todas as casas inimigas do caminho também ficam ocupadas. O ocupador co-gerencia a casa, ambos recebem a produção, o dono paga uma taxa (definida pelo ocupador) para construir/destruir ali, e o ocupador pode anexar. O dono recupera com "Recuperar casa ocupada".</div>
         <div><b>🕵️ Sabotagem</b> — 70💰: aumenta a chance do próximo dado do alvo cair numa Prisão (fiança de 250💰).</div>
         <div><b>🌊 Afogamento</b> — sem soldados (general não conta), sem conseguir recrutar nada, por 8 turnos seguidos (de qualquer jogador) = eliminada; o território afunda.</div>
       </div></div>
@@ -344,12 +344,18 @@ function dragEnd(ev){const d=cleanupDrag();if(!d||!d.on)return;
   const idx=[...tEl.parentNode.children].indexOf(tEl);if(idx===d.i)return;
   soldierSel=d.i;clickTile(idx,null);}
 
-function sweepPath(from,to){const pi=sOwn(tiles[from]);
+function sweepPath(from,to,mode){const pi=sOwn(tiles[from]);
   const r1=Math.floor(from/N),c1=from%N,r2=Math.floor(to/N),c2=to%N,dr=r2-r1,dc=c2-c1;
   const dist=Math.max(Math.abs(dr),Math.abs(dc));
   if(dist<2||!(dr===0||dc===0||Math.abs(dr)===Math.abs(dc)))return 0;
   eatJumped(from,to);
   const sr=Math.sign(dr),sc=Math.sign(dc);let n=0;const losers=new Set();
+  if(mode==='occupy'||mode==='recover'){ // ocupação em linha reta: cada casa do caminho também é ocupada (ou recuperada), sem tomar território
+    for(let k=1;k<dist;k++){const m=tiles[(r1+sr*k)*N+c1+sc*k];if(m.soldier||m.sunk)continue;
+      if(mode==='occupy'&&m.owner>=0&&m.owner!==pi&&m.occ==null){m.occ=pi;m.occFee=20;n++;}
+      else if(mode==='recover'&&m.owner===pi&&m.occ!=null){m.occ=null;m.occFee=0;n++;}}
+    if(n)log((mode==='occupy'?'🚩 ocupou ':'🛡️ recuperou ')+n+' casa(s) no caminho.');
+    return n;}
   for(let k=1;k<dist;k++){const idx=(r1+sr*k)*N+c1+sc*k;const m=tiles[idx];
     if(m.owner!==pi&&m.occ!==pi&&!m.soldier){if(m.owner>=0)losers.add(m.owner);m.owner=pi;m.occ=null;m.occFee=0;if(m.pop.length===0)addCitizen(m);n++;}}
   if(n){log('🏴 '+UNITS[tiles[from].soldier].name+' tomou '+n+' casa(s) no caminho.');losers.forEach(l=>checkElimination(l));checkWin();}
@@ -377,7 +383,7 @@ function stationOcc(pi,from,to,mode){const fromT=tiles[from],t=tiles[to],p=playe
   if(!type||type==='general'||t.sunk||t.soldier||p.milUsed>=5)return false;
   if(mode==='occupy'){if(t.owner<0||t.owner===pi||t.occ!=null)return false;}
   else if(!(t.owner===pi&&t.occ!=null))return false;
-  p.milUsed++;animateMove(from,to,'conquer');
+  p.milUsed++;animateMove(from,to,'conquer',mode);
   if(mode==='occupy'){t.occ=pi;t.occFee=20;log('🚩 '+p.name+' ocupou o território #'+(to+1)+' de '+players[t.owner].name+'.');}
   else{log('🛡️ '+p.name+' recuperou o território #'+(to+1)+' das mãos de '+players[t.occ].name+'.');t.occ=null;t.occFee=0;}
   t.soldier=type;fromT.soldier=0;return true;}
@@ -468,7 +474,7 @@ function moveDesc(i){const ty=tiles[i].soldier;if(!ty)return'';const g=ty!=='dis
     discreto:'Em L (cavalo do xadrez), sem influência do general.',
     rapido:g?'✅ General por perto: vertical/horizontal a qualquer distância.':'Vertical/horizontal 1–3 casas (general por perto: qualquer distância).'}[ty];
   return `<div style="font-size:.7rem;color:var(--text-dim);margin-top:4px">Movimento: ${m}${ty==='discreto'||ty==='general'?'':' Soldados bloqueiam o caminho'+(g?' (general: passa por 1 soldado, limite no 2º).':'.')}</div>`;}
-function animateMove(from,to,kind){sfx(kind||'move');if(sweepPath(from,to)&&kind!=='conquer')sfx('conquer');const tl=document.querySelector('#terr .tile');if(!tl)return;
+function animateMove(from,to,kind,mode){sfx(kind||'move');if(sweepPath(from,to,mode)&&kind!=='conquer')sfx('conquer');const tl=document.querySelector('#terr .tile');if(!tl)return;
   const w=tl.offsetWidth+2,h=tl.offsetHeight+2;
   animQ.push({to,dx:((from%N)-(to%N))*w,dy:(Math.floor(from/N)-Math.floor(to/N))*h});}
 function flash(i,k){flashQ.push(i);sfx(k||'clang');}
