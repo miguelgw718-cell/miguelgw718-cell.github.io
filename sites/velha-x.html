@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jogo Extendido da Velha</title>
+<style>
+:root{color-scheme:dark;--bg:#0d1020;--panel:#171b33;--line:#2c3359;--tx:#f4f6ff;--mut:#b4bbe0;--r:#ff5468;--b:#4aa8ff;--ok:#ffd34d;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:14px 10px 28px}
+h1{font-size:clamp(20px,5.5vw,32px);margin:4px 0 2px;letter-spacing:.04em;text-align:center}
+.sub{color:var(--mut);margin:0 0 10px;text-align:center}
+button{font:inherit;color:var(--tx);background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:9px 14px;cursor:pointer;font-weight:600}
+button:hover{border-color:#5b66b0}
+button.on{border-color:var(--ok);background:#2a2f55}
+button:disabled,button.off{opacity:.4;cursor:not-allowed}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:6px 0}
+#turn{font-size:20px;font-weight:800;margin:6px 0}
+.chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.chip{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:6px 10px;font-size:14px}
+.chip.cur{border-color:var(--ok)}
+.p1{color:var(--r)}.p2{color:var(--b)}
+#msg{min-height:44px;max-width:480px;text-align:center;margin:6px 0;padding:8px 12px;background:var(--panel);border-radius:10px;font-size:15px;line-height:1.35;width:100%}
+#wrap{display:grid;grid-template-columns:22px repeat(7,1fr);grid-template-rows:22px repeat(7,1fr);width:min(94vw,470px);gap:4px;margin:6px 0}
+.lb{display:flex;align-items:center;justify-content:center;color:var(--mut);font-weight:700;font-size:13px}
+.cell{aspect-ratio:1;background:#141834;border:2px solid var(--line);border-radius:10px;position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.cell.blk{background:repeating-linear-gradient(45deg,#141834 0 6px,#1d2245 6px 12px)}
+.cell.tg{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok) inset}
+.cell.sel{border-color:#fff}
+.pc{width:80%;height:80%;position:absolute;inset:10%}
+.pc svg{width:100%;height:100%;display:block}
+.flip .pc svg,.flip .lb{transform:rotate(180deg)}
+.pop{animation:pop .4s cubic-bezier(.3,1.6,.5,1)}
+.ghost{animation:die .6s forwards;pointer-events:none}
+@keyframes pop{from{transform:scale(0) rotate(-120deg);opacity:0}to{transform:none;opacity:1}}
+@keyframes die{0%{transform:scale(1);opacity:1}50%{transform:scale(1.35);filter:brightness(2.2);opacity:.9}100%{transform:scale(0) rotate(90deg);opacity:0}}
+#bar{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:8px 0;width:min(94vw,520px)}
+#bar button{display:flex;flex-direction:column;align-items:center;gap:2px;width:78px;padding:6px 4px;font-size:12px}
+#bar svg{width:34px;height:34px}
+#bar.flip{transform:rotate(180deg)}
+#ov,#rules{position:fixed;inset:0;background:rgba(5,7,16,.88);display:none;align-items:center;justify-content:center;z-index:5;padding:16px}
+#ov.show,#rules.show{display:flex}
+.box{background:var(--panel);border:2px solid var(--line);border-radius:16px;padding:20px;max-width:560px;max-height:88vh;overflow:auto;line-height:1.45}
+.box h2{margin-top:0}
+.box li{margin-bottom:6px}
+#ov .box{text-align:center}
+#ov h2{font-size:28px}
+</style>
+</head>
+<body>
+<h1>JOGO EXTENDIDO DA VELHA</h1>
+<p class="sub">Elimine a coroa adversária para vencer</p>
+<div class="row"><button id="bHow">Como Funciona</button><button id="m2" class="on">2 Jogadores</button><button id="mb">Contra o Bot</button></div>
+<div id="turn"></div>
+<div class="chips" id="chips"></div>
+<div id="msg"></div>
+<div id="wrap"></div>
+<div id="bar"></div>
+<div class="row"><button id="bRules">Regras</button><button id="bReset">Reiniciar</button><button id="bSnd">Som: ligado</button></div>
+
+<div id="rules"><div class="box"><h2>Como Funciona</h2>
+<ul>
+<li><b>Objetivo:</b> eliminar a coroa adversária. Tabuleiro 7x7 (colunas A–G, linhas 1–7). Vermelho começa com a coroa em D1 e azul em D7, cada um com uma fileira de cubos logo à frente da coroa.</li>
+<li><b>Turno:</b> escolha uma forma na barra inferior e toque numa casa vazia. Não é possível desenhar na fileira horizontal de qualquer coroa. Se a coroa mudar de fileira, a nova fileira passa a bloquear, mas as formas já existentes nela permanecem.</li>
+<li><b>Coroa:</b> o objetivo do jogo. Mover: toque na sua coroa e depois numa casa vazia vizinha (inclusive diagonal). Mover consome a vez. Não pode ser desenhada.</li>
+<li><b>Cubo:</b> não elimina nada e não é eliminado por triângulo, X ou espiral. Bloqueia diagonais do triângulo e raios da bolinha (a bolinha pode eliminá-lo, se for a primeira forma na linha). Se um cubo for eliminado, não pode ser reposto na mesma casa.</li>
+<li><b>Reposição:</b> quando uma forma (exceto o cubo) é eliminada, seu dono pode colocar uma forma igual exatamente na mesma casa durante seu próximo turno. Se não fizer isso nesse turno, perde a oportunidade.</li>
+<li><b>Triângulo:</b> elimina todas as formas nas diagonais até 2 casas de distância. O cubo bloqueia a diagonal.</li>
+<li><b>X:</b> elimina todos os triângulos do tabuleiro e depois some. Limite de 5 por jogador.</li>
+<li><b>Bolinha:</b> em cada direção horizontal e vertical, elimina a primeira forma adversária encontrada, se for X, cubo, coroa ou outra bolinha (qualquer distância). Formas aliadas não são eliminadas e bloqueiam o raio. Triângulo, espiral, losango e ? não são eliminados e bloqueiam o raio.</li>
+<li><b>Espiral:</b> elimina todas as bolinhas e todos os X do tabuleiro e depois some. Limite de 5 por jogador.</li>
+<li><b>Losango:</b> ao desenhar, o jogador escolhe uma forma do tabuleiro para eliminar, qualquer uma menos a coroa, num raio circular de 3 casas com centro no losango (em linha reta até 3, na diagonal até 2). Depois o losango some. Só 1 por jogador por partida.</li>
+<li><b>Ponto de interrogação:</b> impede desenhar formas nas 8 casas ao redor. Pode ser eliminado por outros efeitos (a bolinha não o elimina).</li>
+<li><b>Pares:</b> duas formas iguais lado a lado (horizontal ou vertical) somem. Diagonal não vale. Não vale para cubo e coroa; dois ? lado a lado também somem.</li>
+<li><b>Vitória:</b> quem eliminar a coroa adversária vence. Se você eliminar a sua própria coroa, perde. Se todas as casas vazias ficarem bloqueadas por coroa ou ?, é empate: não há onde colocar formas.</li>
+</ul><div class="row"><button id="bClose">Fechar</button></div></div></div>
+
+<div id="ov"><div class="box"><h2 id="ovT"></h2><p id="ovP"></p><button id="bAgain">Jogar novamente</button></div></div>
+
+<script>
+const S={
+K:'<path d="M4 19V8l5 5 3-7 3 7 5-5v11z" fill="currentColor"/><rect x="4" y="20" width="16" height="2" fill="currentColor"/>',
+C:'<rect x="3.5" y="3.5" width="17" height="17" rx="2" fill="currentColor"/><rect x="8" y="8" width="8" height="8" fill="none" stroke="#0d1020" stroke-width="1.6"/>',
+T:'<path d="M12 3L22 21H2z" fill="currentColor"/>',
+X:'<path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/>',
+B:'<circle cx="12" cy="12" r="8.5" fill="currentColor"/>',
+S:'<path d="M12 12a2 2 0 0 1 4 0a4 4 0 0 1-8 0a6 6 0 0 1 12 0a8 8 0 0 1-16 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+Q:'<text x="12" y="20" text-anchor="middle" font-size="22" font-weight="800" fill="currentColor">?</text>',
+D:'<path d="M12 2.5L21.5 12 12 21.5 2.5 12z" fill="currentColor"/>'};
+const NM={K:'Coroa',C:'Cubo',T:'Triângulo',X:'X',B:'Bolinha',S:'Espiral',Q:'Ponto de interrogação',D:'Losango'};
+const PN={1:'Vermelho',2:'Azul'};
+const svg=t=>`<svg viewBox="0 0 24 24">${S[t]}</svg>`;
+const D8=[-1,0,1].flatMap(a=>[-1,0,1].map(b=>[a,b])).filter(d=>d[0]||d[1]);
+const ORT=[[1,0],[-1,0],[0,1],[0,-1]],DIA=[[1,1],[1,-1],[-1,1],[-1,-1]];
+const N=7,AL='ABCDEFG';
+const ins=(r,c)=>r>=0&&r<N&&c>=0&&c<N;
+const nm=i=>AL[i%N]+((i/N|0)+1);
+const dok=(a,b)=>{const dr=Math.abs((a/N|0)-(b/N|0)),dc=Math.abs(a%N-b%N);return dr*dr+dc*dc<=9};
+const cl=s=>({g:s.g.map(x=>x&&{...x}),n:{1:{...s.n[1]},2:{...s.n[2]}},noCube:new Set(s.noCube||[]),returns:{1:(s.returns?.[1]||[]).map(x=>({...x})),2:(s.returns?.[2]||[]).map(x=>({...x}))}});
+function newState(){const g=Array(N*N).fill(null),M=N>>1;g[M]={t:'K',p:1};g[(N-1)*N+M]={t:'K',p:2};
+ for(let c=0;c<N;c++){g[N+c]={t:'C',p:1};g[(N-2)*N+c]={t:'C',p:2}}
+ return{g,n:{1:{X:5,S:5,D:1},2:{X:5,S:5,D:1}},noCube:new Set(),returns:{1:[],2:[]}}}
+function crownRows(g){const s=new Set();g.forEach((x,i)=>{if(x&&x.t=='K')s.add(i/N|0)});return s}
+function why(g,i){const r=i/N|0,c=i%N;
+ if(crownRows(g).has(r))return'Não é possível desenhar na fileira de uma coroa (linha '+(r+1)+').';
+ for(const[a,b]of D8){const rr=r+a,cc=c+b;if(ins(rr,cc)){const x=g[rr*N+cc];if(x&&x.t=='Q')return'Há um ponto de interrogação em '+nm(rr*N+cc)+' bloqueando esta casa.'}}
+ return null}
+function legalPlace(s,t,i,p){if(s.g[i]||(t=='C'&&s.noCube.has(i)))return false;const restore=(s.returns?.[p]||[]).some(x=>x.i==i&&x.t==t);if(t=='D'&&!restore&&!s.g.some((x,j)=>x&&x.t!='K'&&dok(i,j)))return false;if(why(s.g,i))return false;if((t=='X'||t=='S'||t=='D')&&s.n[p][t]<=0&&!restore)return false;return true}
+function adjEmpty(s,from){const r=from/N|0,c=from%N,o=[];for(const[a,b]of D8)if(ins(r+a,c+b)&&!s.g[(r+a)*N+c+b])o.push((r+a)*N+c+b);return o}
+function winner(s){let a=0,b=0;s.g.forEach(x=>{if(x&&x.t=='K'){x.p==1?a=1:b=1}});if(a&&b)return 0;if(!a&&!b)return -1;return a?1:2}
+function apply(st,act,p){
+ const s=cl(st),g=s.g,removed=[];let msg;
+ const usedReturn=act.k=='place'&&(s.returns[p]||[]).some(x=>x.i==act.i&&x.t==act.t);
+ s.returns[p]=[];
+ if(act.k=='move'){g[act.to]=g[act.from];g[act.from]=null;
+  return{st:s,removed,msg:`${PN[p]} moveu a coroa de ${nm(act.from)} para ${nm(act.to)}.`}}
+ const t=act.t,i=act.i,r0=i/N|0,c0=i%N;g[i]={t,p};
+ const rem=new Set(),why1=[];let tgtTxt='';
+ if(t=='T'){for(const[a,b]of DIA)for(let k=1;k<=2;k++){const r=r0+a*k,c=c0+b*k;if(!ins(r,c))break;const j=r*N+c,x=g[j];if(x){if(x.t=='C')break;rem.add(j)}}}
+ else if(t=='X'){if(!usedReturn)s.n[p].X--;g.forEach((x,j)=>{if(x&&x.t=='T')rem.add(j)});rem.add(i)}
+ else if(t=='S'){if(!usedReturn)s.n[p].S--;g.forEach((x,j)=>{if(x&&(x.t=='B'||x.t=='X'))rem.add(j)});rem.add(i)}
+ else if(t=='D'){if(!usedReturn)s.n[p].D--;tgtTxt=NM[g[act.target].t]+' em '+nm(act.target);rem.add(act.target);rem.add(i)}
+ else if(t=='B'){for(const[a,b]of ORT){for(let k=1;;k++){const r=r0+a*k,c=c0+b*k;if(!ins(r,c))break;const j=r*N+c,x=g[j];if(x){if(x.p!=p&&(x.t=='X'||x.t=='C'||x.t=='K'||x.t=='B'))rem.add(j);break}}}}
+ const effect=rem.size-((t=='X'||t=='S'||t=='D')?1:0);
+ rem.forEach(j=>{if(g[j]){const piece={i:j,t:g[j].t,p:g[j].p};if(piece.t=='C')s.noCube.add(j);else if(!(j==i&&(t=='X'||t=='S'||t=='D')))s.returns[piece.p].push({i:piece.i,t:piece.t});removed.push({i:j,x:g[j]});g[j]=null}});
+ const pr=new Set();
+ for(let j=0;j<N*N;j++){const x=g[j];if(!x||x.t=='C'||x.t=='K')continue;
+  if(j%N<N-1&&g[j+1]&&g[j+1].t==x.t){pr.add(j);pr.add(j+1)}
+  if(j<N*(N-1)&&g[j+N]&&g[j+N].t==x.t){pr.add(j);pr.add(j+N)}}
+ pr.forEach(j=>{if(g[j]){const piece={i:j,t:g[j].t,p:g[j].p};if(piece.t=='C')s.noCube.add(j);else s.returns[piece.p].push({i:piece.i,t:piece.t});removed.push({i:j,x:g[j]});g[j]=null}});
+ const names=removed.filter(o=>o.i!=i||!(t=='X'||t=='S'||t=='D')).map(o=>NM[o.x.t]+' '+nm(o.i));
+ msg=`${PN[p]} desenhou ${NM[t]} em ${nm(i)}.`;
+ if(t=='X')msg+=' Todos os triângulos foram eliminados e o X sumiu.';
+ if(t=='S')msg+=' Bolinhas e X eliminados; a espiral sumiu.';
+ if(t=='D')msg+=' Eliminou '+tgtTxt+' e o losango sumiu.';
+ if(effect>0&&t!='X'&&t!='S'&&t!='D')msg+=' Eliminou: '+rem.size+' forma(s).';
+ if(pr.size)msg+=` Par formado: ${pr.size} formas sumiram.`;
+ if(s.returns[p].length)msg+=` Você poderá repor ${s.returns[p].length} forma(s) sua(s) eliminada(s) no seu próximo turno, na(s) mesma(s) casa(s).`;
+ if(s.returns[3-p].length)msg+=` O adversário poderá repor ${s.returns[3-p].length} forma(s) dele no próximo turno dele.`;
+ if(!effect&&!pr.size&&t!='X'&&t!='S'&&t!='D')msg+=' Nada foi eliminado.';
+ return{st:s,removed,msg,names}}
+function actions(s,p){const o=[];
+ for(const t of['C','T','X','B','S','Q'])for(let i=0;i<N*N;i++)if(legalPlace(s,t,i,p))o.push({k:'place',t,i});
+ if(s.n[p].D>0){const tg=[],ce=[];s.g.forEach((x,j)=>{if(x&&x.t!='K')tg.push(j);if(!x&&!why(s.g,j))ce.push(j)});
+  for(const tj of tg){const cc=ce.filter(i=>dok(i,tj));if(!cc.length)continue;const cs=new Set([0,1,2].map(()=>cc[Math.random()*cc.length|0]));cs.forEach(i=>o.push({k:'place',t:'D',i,target:tj}))}}
+ const f=s.g.findIndex(x=>x&&x.t=='K'&&x.p==p);
+ if(f>=0)adjEmpty(s,f).forEach(to=>o.push({k:'move',from:f,to}));
+ return o}
+const VAL={D:0,C:2,T:3,B:3,X:2,S:0,Q:2,K:0};
+function ev(s,p){const w=winner(s);if(w==p)return 1e5;if(w==-1)return 0;if(w)return-1e5;
+ let v=0;s.g.forEach(x=>{if(x)v+=(x.p==p?1:-1)*VAL[x.t]});
+ v+=(s.n[p].X+s.n[p].S-s.n[3-p].X-s.n[3-p].S)*.3;return v}
+function bot(s,p){let best=null,bs=-1e9;
+ for(const a of actions(s,p)){const r=apply(s,a,p),w=winner(r.st);let sc;
+  if(w==p)sc=1e5;else if(w)sc=w==-1?-5e4:-1e5;
+  else{sc=1e9;for(const b of actions(r.st,3-p)){const v=ev(apply(r.st,b,3-p).st,p);if(v<sc)sc=v;if(sc<bs-1)break}
+   if(sc==1e9)sc=ev(r.st,p)}
+  sc+=Math.random()*.6;if(sc>bs){bs=sc;best=a}}
+ return best}
+
+let AC=null,muted=false;
+function tone(f,d,type,v,t0,f2){if(muted)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state=='suspended')AC.resume();const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime+(t0||0);o.type=type||'sine';o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);g.gain.setValueAtTime(v||.15,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+d+.02)}catch(e){}}
+function snd(k){
+ if(k=='tick')tone(600,.06,'square',.05);
+ else if(k=='err')tone(160,.2,'sawtooth',.1);
+ else if(k=='place')tone(440,.12,'triangle',.2,0,660);
+ else if(k=='move')tone(300,.15,'sine',.2,0,450);
+ else if(k=='kill'){tone(500,.3,'sawtooth',.1,0,80);tone(120,.25,'square',.1,.05)}
+ else if(k=='pair'){tone(700,.1,'sine',.15);tone(900,.15,'sine',.15,.1)}
+ else if(k=='win')[523,659,784,1047].forEach((f,i)=>tone(f,.25,'triangle',.18,i*.13));
+ else if(k=='lose')[400,320,250,180].forEach((f,i)=>tone(f,.3,'sawtooth',.1,i*.15));
+ else if(k=='draw')tone(330,.5,'triangle',.15)}
+function sfx(a,r){
+ snd(a.k=='move'?'move':'place');
+ if(r.removed.length)setTimeout(()=>snd('kill'),130);
+ if(r.msg.includes('Par formado'))setTimeout(()=>snd('pair'),400);
+ const w=winner(st);
+ if(w!=0)setTimeout(()=>snd(w==-1?'draw':(vs&&w==2?'lose':'win')),600)}
+let st,turn,sel='T',mode='place',from=null,pend=null,vs=false,over=false,ghosts=[],lastI=-1,busy=false,msg='';
+const $=id=>document.getElementById(id);
+function init(){pend=null;st=newState();turn=1;mode='place';from=null;over=false;ghosts=[];lastI=-1;busy=false;
+ msg='Vermelho começa. Escolha uma forma e toque numa casa vazia, ou toque na sua coroa para movê-la.';$('ov').classList.remove('show');render()}
+function render(){
+ $('turn').innerHTML=over?'Fim de jogo':`Vez do <span class="p${turn}">${PN[turn].toUpperCase()}</span>`+(vs&&turn==2?' (bot pensando…)':'');
+ $('chips').innerHTML=[1,2].map(p=>`<div class="chip p${p}${turn==p&&!over?' cur':''}"><b>${PN[p]}</b> — X: ${st.n[p].X} · Espiral: ${st.n[p].S} · Losango: ${st.n[p].D}</div>`).join('');
+ $('msg').textContent=msg;
+ const ar=[...Array(N).keys()];const ord=!vs&&turn==2?[...ar].reverse():ar;let h='<div></div>'+ord.map(c=>`<div class="lb">${AL[c]}</div>`).join('');
+ const tg=mode=='move'&&from!=null?adjEmpty(st,from):[];
+ for(const r of ord){h+=`<div class="lb">${r+1}</div>`;
+  for(const c of ord){const i=r*N+c,x=st.g[i];
+   let cls='cell';if(mode=='place'&&!over&&!x&&why(st.g,i))cls+=' blk';
+   if(tg.includes(i))cls+=' tg';if(from==i)cls+=' sel';
+   if((st.returns?.[turn]||[]).some(o=>o.i==i&&!x))cls+=' tg';
+   if(pend!=null&&x&&x.t!='K'&&dok(pend,i))cls+=' tg';if(i==pend)cls+=' sel';
+   let inner='';
+   if(x)inner+=`<div class="pc p${x.p}${i==lastI?' pop':''}">${svg(x.t)}</div>`;
+   if(i==pend)inner+=`<div class="pc p${turn}">${svg('D')}</div>`;
+   const gh=ghosts.find(o=>o.i==i);if(gh)inner+=`<div class="pc ghost p${gh.x.p}">${svg(gh.x.t)}</div>`;
+   h+=`<div class="${cls}" data-i="${i}">${inner}</div>`}}
+ $('wrap').className=ord[0]==N-1?'flip':'';$('wrap').innerHTML=h;
+ $('bar').className=!vs&&turn==2?'flip':'';$('bar').innerHTML=['C','T','X','B','S','D','Q'].map(t=>{
+  const lim=(t=='X'||t=='S'||t=='D')?st.n[turn][t]:null;
+  return`<button data-t="${t}" class="p${turn}${mode=='place'&&sel==t?' on':''}${lim===0?' off':''}">${svg(t)}<span style="color:var(--tx)">${NM[t]==='Ponto de interrogação'?'Interrog.':NM[t]}${lim!==null?' ('+lim+')':''}</span></button>`}).join('');
+ }
+function done(a){
+ pend=null;
+ const r=apply(st,a,turn);st=r.st;ghosts=r.removed;lastI=a.k=='place'?a.i:a.to;msg=r.msg;sfx(a,r);
+ const w=winner(st);
+ if(w!=0){over=true;render();const t=w==-1?'Empate!':vs?(w==1?'Você venceu!':'O Bot ganhou!'):PN[w]+' venceu!';
+  $('ovT').innerHTML=w==-1?t:`<span class="p${w}">${t}</span>`;
+  $('ovP').textContent=(w==-1?'As duas coroas foram eliminadas.':'A coroa '+(w==1?'azul':'vermelha')+' foi eliminada.')+' '+r.msg;
+  setTimeout(()=>$('ov').classList.add('show'),900);return}
+ if(!st.g.some((x,i)=>!x&&!why(st.g,i))){over=true;msg+=' Empate: não há onde colocar formas.';render();$('ovT').textContent='Empate!';$('ovP').textContent='Não há onde colocar formas.';setTimeout(()=>{snd('draw');$('ov').classList.add('show')},900);return}
+ turn=3-turn;mode='place';from=null;render();
+ if(vs&&turn==2){busy=true;render();setTimeout(()=>{const a2=bot(st,2);busy=false;if(a2)done(a2);else{msg='Azul sem jogadas. Vez passa.';turn=1;render()}},900)}}
+$('wrap').onclick=e=>{const el=e.target.closest('.cell');if(!el||over||busy)return;const i=+el.dataset.i,x=st.g[i];
+ if(pend!=null){
+  if(i==pend){pend=null;msg='Losango cancelado.';render();return}
+  if(x&&x.t!='K'&&dok(pend,i)){done({k:'place',t:'D',i:pend,target:i});return}
+  snd('err');msg=x?(x.t=='K'?'A coroa não pode ser eliminada pelo losango.':'Fora do alcance do losango (raio 3, diagonal até 2).'):'Toque numa forma para eliminar (ou no losango para cancelar).';render();return}
+ if(mode=='move'){
+  if(from==null){if(x&&x.t=='K'&&x.p==turn){from=i;msg='Agora toque numa casa vazia vizinha.'}else msg='Toque na sua própria coroa.';render();return}
+  if(i==from){mode='place';from=null;msg='Movimento cancelado.';render();return}
+  if(adjEmpty(st,from).includes(i))done({k:'move',from,to:i});
+  else{msg='Escolha uma casa vazia vizinha à coroa.';render()}
+  return}
+ if(x&&x.t=='K'&&x.p==turn){mode='move';from=i;snd('tick');msg='Coroa selecionada. Toque numa casa vazia vizinha ou na coroa para cancelar.';render();return}
+ if(x){snd('err');msg='Casa ocupada por '+NM[x.t]+'.';render();return}
+  if(sel=='C'&&st.noCube.has(i)){snd('err');msg='Um cubo eliminado não pode ser reposto nesta casa.';render();return}
+ const w=why(st.g,i);if(w){snd('err');msg=w;render();return}
+ if((sel=='X'||sel=='S'||sel=='D')&&st.n[turn][sel]<=0){snd('err');msg='Limite de '+NM[sel]+' atingido.';render();return}
+ if(sel=='D'){if(!st.g.some((y,j)=>y&&y.t!='K'&&dok(i,j))){snd('err');msg='Nenhuma forma ao alcance do losango nesta casa (raio 3, diagonal até 2).';render();return}
+  pend=i;snd('tick');msg='Losango em '+nm(i)+'. Toque na forma que deseja eliminar (ao alcance, menos a coroa) ou no losango para cancelar.';render();return}
+ done({k:'place',t:sel,i})};
+$('bar').onclick=e=>{const b=e.target.closest('button');if(!b||over||busy)return;snd('tick');sel=b.dataset.t;mode='place';from=null;pend=null;const restore=(st.returns?.[turn]||[]).some(o=>o.t==sel);msg='Forma escolhida: '+NM[sel]+'. '+(restore?'Casas destacadas permitem repor sua forma eliminada no mesmo lugar. ':'')+'Toque numa casa vazia.';render()};
+$('bReset').onclick=init;$('bSnd').onclick=()=>{muted=!muted;$('bSnd').textContent=muted?'Som: desligado':'Som: ligado';snd('tick')};$('bAgain').onclick=init;
+$('bRules').onclick=$('bHow').onclick=()=>$('rules').classList.add('show');
+$('bClose').onclick=()=>$('rules').classList.remove('show');
+$('rules').onclick=e=>{if(e.target.id=='rules')$('rules').classList.remove('show')};
+$('m2').onclick=()=>{vs=false;$('m2').classList.add('on');$('mb').classList.remove('on');init()};
+$('mb').onclick=()=>{vs=true;$('mb').classList.add('on');$('m2').classList.remove('on');init()};
+init();
+</script>
+</body>
+</html>
