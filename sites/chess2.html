@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="pt"><head><meta charset="utf-8"><title>Xadrez 2</title>
+<meta name="claude:search" content="A playable hexagonal chess variant called Xadrez 2 (Chess 2). Play against the computer or with two players on one device on a 169-cell hexagonal board in three shades, with two moves per turn, a pawn and a pawnette, and a built-in how-to-play guide in seven languages. Similar to Glinski hexagonal chess.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#e9edef;--fg:#1b2125;--pn:#fff;--ln:#c4ccd1;--ac:#0b8a8a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#13181b;--fg:#e7ecee;--pn:#1d2428;--ln:#344047;--ac:#3cc2c2;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#13181b;--fg:#e7ecee;--pn:#1d2428;--ln:#344047;--ac:#3cc2c2;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:12px}
+header{display:flex;justify-content:space-between;align-items:center;max-width:560px;margin:0 auto 8px}
+h1{margin:0;font:700 28px/1 Georgia,"Iowan Old Style",serif}
+select,button,input{font:inherit;background:var(--pn);color:var(--fg);border:1px solid var(--ln);border-radius:8px;padding:6px 10px;touch-action:manipulation}
+button.on{border-color:var(--ac);box-shadow:inset 0 0 0 1px var(--ac)}
+.bar{display:flex;flex-wrap:wrap;gap:6px;max-width:560px;margin:0 auto 8px}
+#st{max-width:560px;margin:0 auto 6px;font-weight:600;min-height:1.4em}
+#pr{max-width:560px;margin:0 auto 6px}#ep{display:flex;flex-wrap:wrap;gap:6px;max-width:560px;margin:0 auto 8px}#ep[hidden]{display:none}#ep button{padding:4px 8px}#an{max-width:560px;margin:0 auto 4px;min-height:1.3em;font-weight:600}
+#pr button{font-size:26px;margin-left:6px}#pr button.t{font-size:16px;padding:8px 14px}#pr .hint{margin-left:6px}
+#bd{touch-action:none;user-select:none;-webkit-user-select:none}
+svg{width:100%;max-width:560px;height:auto;display:block;margin:0 auto}
+#mm{max-width:560px;margin:10px auto;background:var(--pn);border:1px solid var(--ln);border-radius:10px;padding:4px 16px 4px 32px}
+#mm li{margin:8px 0}
+</style></head><body>
+<header><h1 id="ti"></h1><select id="lg" aria-label="Language"><option value="en">English</option><option value="pt">Português</option><option value="es">Español</option><option value="ru">Русский</option><option value="uk">Українська</option><option value="fr">Français</option><option value="de">Deutsch</option></select></header>
+<div class="bar"><button id="b1"></button><button id="b2"></button><button id="b3"></button><button id="b4"></button><button id="ng"></button><button id="mn"></button><button id="ed1"></button><button id="sn" aria-label="Sound">🔊</button></div>
+<div class="bar" id="lw" hidden><select id="s3" hidden><option value="bots">🤖 2 bots</option><option value="local">📱 1 device</option><option value="online">🌐 Online</option></select><label>Lv <input id="lv" type="number" min="1" max="4000" value="1500" style="width:80px"> <input id="lv2" type="number" min="1" max="4000" value="1500" style="width:80px" hidden></label></div>
+<div id="on" class="bar" hidden><input id="nm" maxlength="16" size="9"><b id="el"></b><button id="oc"></button><input id="cd" maxlength="4" size="4" style="text-transform:uppercase"><button id="oj"></button><button id="oq"></button><div id="oi" style="width:100%;font-weight:600"></div></div>
+<div id="st"></div><div id="an"></div><div id="pr"></div><div id="ep" hidden></div>
+<svg id="bd" viewBox="-11.6 -13.2 23.2 26.4"></svg>
+<ul id="mm" hidden></ul>
+<script>
+const L={
+en:{t:'Chess 2',bot:'vs Computer',two:'2 players',ng:'New game',man:'How to play',w:'White',b:'Black',mv:'Move',chk:'Check!',mate:'Checkmate. Winner: {s}',draw:'Draw: no legal moves',promo:'Promote to:',h:['Board: 169 hexagonal cells in 3 colors (black, gray, white). Same-colored cells never touch.','Each turn has 2 moves. If your 1st move creates an attack on a piece, you cannot capture it with your 2nd move.','Pawn (♟): 1 step forward (2 from its start), captures diagonally forward; promotes to rook or knight.','Pawnette: 1 diagonal step forward on its first move, 1 or 2 on later moves; captures straight ahead; promotes to bishop or queen.','Pawn and pawnette: when one captures the other, both disappear. Pawns can capture en passant. The king moves only to its 6 neighboring cells.','Castling: the king may castle with a rook or the queen (counts as 1 move).','Other pieces move as in chess, adapted to hexagons. Goal: checkmate. The back row starts random, with no equal pieces side by side.','Cannon: you start with 2, and pawns cannot promote to it. Its moves depend on its cell color: white = vertical and diagonal, black = horizontal and diagonal, gray = L-shaped jump. When it captures, it explodes: it, the captured piece and every non-pawn piece on the 6 neighboring cells disappear. Exploding the enemy king wins; a move that would explode your own king is illegal.','Veteran pawn ★: when a pawn or pawnette reaches the central row (or goes past it) it becomes a veteran. It works the same, but can also move and capture backward.','Drop: after capturing an enemy piece (not the queen), you may place it back on any empty cell as yours, within the same move, as long as it does not give check. If the enemy captures that placed piece, it cannot be placed again. Only veteran pawns and pawnettes must be placed in the central band (they stay veterans); regular ones go on any empty cell. Cannon captures and pawn × pawnette captures give nothing to place.'],dr:'Place the captured piece:',sk:'Skip'},
+pt:{t:'Xadrez 2',bot:'vs Computador',two:'2 jogadores',ng:'Novo jogo',man:'Como jogar',w:'Brancas',b:'Pretas',mv:'Lance',chk:'Xeque!',mate:'Xeque-mate. Vencedor: {s}',draw:'Empate: sem lances legais',promo:'Promover para:',h:['Tabuleiro: 169 casas hexagonais em 3 cores (preto, cinza, branco). Casas da mesma cor nunca se tocam.','Cada turno tem 2 lances. Se o 1º lance criar um ataque a uma peça, você não pode capturá-la no 2º lance.','Peão (♟): 1 casa para frente (2 no primeiro movimento), captura na diagonal; promove a torre ou cavalo.','Peã: 1 passo diagonal para frente no primeiro movimento, 1 ou 2 nos demais; captura de frente; promove a bispo ou dama.','Peão e peã: quando um captura o outro, os dois desaparecem. Peões podem capturar en passant. O rei só anda para as 6 casas vizinhas.','Roque: o rei pode fazer roque com a torre ou a dama (conta como 1 lance).','As outras peças andam como no xadrez, adaptadas ao hexágono. Objetivo: xeque-mate. A fileira de trás começa aleatória, sem peças iguais lado a lado.','Canhão: há 2 no início, e peões não promovem a canhão. O movimento depende da cor da casa: branca = vertical e diagonal, preta = horizontal e diagonal, cinza = salto em L. Ao capturar, ele explode: some junto com a peça capturada e todas as peças (exceto peões) nas 6 casas vizinhas. Explodir o rei inimigo vence; um lance que explodiria seu próprio rei é ilegal.','Peão veterano ★: quando um peão ou peã chega à fileira central (ou passa dela), vira veterano. Continua igual, mas também pode andar e capturar para trás.','Recolocar: ao capturar uma peça inimiga (exceto a dama), você pode recolocá-la como sua em qualquer casa vazia, no mesmo lance, desde que não dê xeque. Se o adversário capturar a peça recolocada, ela não pode ser recolocada de novo. Só peões e peãs veteranos precisam ser recolocados na faixa central (continuam veteranos); os comuns vão para qualquer casa livre. Capturas do canhão e de peão × peã não dão peça para recolocar.'],dr:'Recolocar a peça capturada:',sk:'Não recolocar'},
+es:{t:'Ajedrez 2',bot:'vs Ordenador',two:'2 jugadores',ng:'Nueva partida',man:'Cómo jugar',w:'Blancas',b:'Negras',mv:'Jugada',chk:'¡Jaque!',mate:'Jaque mate. Ganador: {s}',draw:'Tablas: sin jugadas legales',promo:'Coronar en:',h:['Tablero: 169 casillas hexagonales en 3 colores (negro, gris, blanco). Casillas del mismo color nunca se tocan.','Cada turno tiene 2 jugadas. Si tu 1.ª jugada crea un ataque a una pieza, no puedes capturarla en la 2.ª.','Peón (♟): 1 casilla adelante (2 la primera vez), captura en diagonal; corona a torre o caballo.','Peona: 1 paso en diagonal en su primer movimiento, 1 o 2 en los demás; captura de frente; corona a alfil o dama.','Peón y peona: cuando uno captura al otro, ambos desaparecen. Los peones pueden capturar al paso. El rey solo se mueve a las 6 casillas vecinas.','Enroque: el rey puede enrocar con una torre o con la dama (cuenta como 1 jugada).','Las demás piezas se mueven como en el ajedrez, adaptadas al hexágono. Objetivo: jaque mate. La fila trasera empieza al azar, sin piezas iguales juntas.','Cañón: hay 2 al inicio y los peones no pueden coronar en cañón. Su movimiento depende del color de la casilla: blanca = vertical y diagonal, negra = horizontal y diagonal, gris = salto en L. Al capturar explota: desaparecen él, la pieza capturada y todas las piezas (excepto peones) de las 6 casillas vecinas. Explotar al rey enemigo gana; una jugada que explotaría tu propio rey es ilegal.','Peón veterano ★: cuando un peón o peona llega a la fila central (o la sobrepasa), se vuelve veterano. Funciona igual, pero también puede mover y capturar hacia atrás.','Recolocar: al capturar una pieza enemiga (salvo la dama), puedes colocarla como tuya en cualquier casilla vacía, en la misma jugada, siempre que no dé jaque. Si el rival captura la pieza colocada, no se puede volver a colocar. Solo los peones y peonas veteranos deben colocarse en la franja central (siguen siendo veteranos); los normales van a cualquier casilla libre. Las capturas del cañón y de peón × peona no dan pieza para colocar.'],dr:'Colocar la pieza capturada:',sk:'No colocar'},
+ru:{t:'Шахматы 2',bot:'против компьютера',two:'2 игрока',ng:'Новая игра',man:'Как играть',w:'Белые',b:'Чёрные',mv:'Ход',chk:'Шах!',mate:'Мат. Победитель: {s}',draw:'Ничья: нет ходов',promo:'Превратить в:',h:['Доска: 169 шестиугольная клетка трёх цветов (чёрный, серый, белый). Клетки одного цвета не касаются друг друга.','В каждом ходе 2 действия. Если 1-е действие создаёт угрозу фигуре, взять её 2-м действием нельзя.','Пешка (♟): 1 клетка вперёд (2 с начала), бьёт по диагонали; превращается в ладью или коня.','Пешечка: 1 шаг по диагонали вперёд в первом ходе, 1 или 2 в остальных; бьёт прямо; превращается в слона или ферзя.','Пешка и пешечка: когда одна берёт другую, исчезают обе. Пешки могут бить на проходе. Король ходит только на 6 соседних клеток.','Рокировка: король может рокироваться с ладьёй или ферзём (считается за 1 действие).','Остальные фигуры ходят как в шахматах, адаптированно к шестиугольникам. Цель: мат. Задний ряд случаен, одинаковые фигуры рядом не стоят.','Пушка: в начале их 2, пешки не могут превратиться в пушку. Ход зависит от цвета клетки: белая — вертикаль и диагонали, чёрная — горизонталь и диагонали, серая — ход буквой Г. При взятии она взрывается: исчезают она сама, взятая фигура и все фигуры (кроме пешек) на 6 соседних клетках. Взрыв вражеского короля — победа; ход, взрывающий вашего короля, запрещён.','Ветеран ★: когда пешка или пешечка достигает центрального ряда (или проходит его), она становится ветераном. Ходит так же, но может также ходить и бить назад.','Постановка: взяв фигуру противника (кроме ферзя), вы можете поставить её как свою на любую пустую клетку в том же ходе, если это не даёт шах. Если противник возьмёт поставленную фигуру, поставить её снова нельзя. Только пешки и пешечки-ветераны ставятся в центральную полосу (остаются ветеранами); обычные — на любую пустую клетку. Взятие пушкой и пешкой × пешечкой фигуры для постановки не даёт.'],dr:'Поставить взятую фигуру:',sk:'Пропустить'},
+uk:{t:'Шахи 2',bot:'проти комп’ютера',two:'2 гравці',ng:'Нова гра',man:'Як грати',w:'Білі',b:'Чорні',mv:'Хід',chk:'Шах!',mate:'Мат. Переможець: {s}',draw:'Нічия: немає ходів',promo:'Перетворити на:',h:['Дошка: 169 шестикутна клітинка трьох кольорів (чорний, сірий, білий). Клітинки одного кольору не торкаються.','У кожному ході 2 дії. Якщо 1-ша дія створює загрозу фігурі, взяти її 2-ю дією не можна.','Пішак (♟): 1 клітинка вперед (2 з початку), б’є по діагоналі; перетворюється на туру або коня.','Пішачка: 1 крок по діагоналі вперед у першому ході, 1 або 2 в інших; б’є прямо; перетворюється на слона або ферзя.','Пішак і пішачка: коли одна бере другу, зникають обидві. Пішаки можуть бити на проході. Король ходить лише на 6 сусідніх клітинок.','Рокіровка: король може рокіруватися з турою або ферзем (рахується як 1 дія).','Інші фігури ходять як у шахах, адаптовано до шестикутників. Мета: мат. Задній ряд випадковий, однакові фігури поруч не стоять.','Гармата: на початку їх 2, пішаки не можуть перетворитися на гармату. Хід залежить від кольору клітинки: біла — вертикаль і діагоналі, чорна — горизонталь і діагоналі, сіра — хід літерою Г. При взятті вона вибухає: зникають вона сама, взята фігура і всі фігури (крім пішаків) на 6 сусідніх клітинках. Вибух ворожого короля — перемога; хід, що підриває вашого короля, заборонений.','Ветеран ★: коли пішак або пішачка досягає центрального ряду (чи проходить його), вони стають ветеранами. Ходять так само, але можуть також ходити й бити назад.','Постановка: узявши фігуру супротивника (крім ферзя), ви можете поставити її як свою на будь-яку порожню клітинку в тому самому ході, якщо це не дає шаху. Якщо супротивник візьме поставлену фігуру, поставити її знову не можна. Лише пішаки й пішачки-ветерани ставляться в центральну смугу (лишаються ветеранами); звичайні — на будь-яку порожню клітинку. Взяття гарматою та пішаком × пішачкою фігури для постановки не дає.'],dr:'Поставити взяту фігуру:',sk:'Пропустити'},
+fr:{t:'Échecs 2',bot:'contre l’ordinateur',two:'2 joueurs',ng:'Nouvelle partie',man:'Règles',w:'Blancs',b:'Noirs',mv:'Coup',chk:'Échec !',mate:'Échec et mat. Vainqueur : {s}',draw:'Nulle : aucun coup légal',promo:'Promouvoir en :',h:['Plateau : 169 cases hexagonales en 3 couleurs (noir, gris, blanc). Deux cases de même couleur ne se touchent jamais.','Chaque tour compte 2 coups. Si votre 1er coup crée une attaque sur une pièce, vous ne pouvez pas la capturer au 2e coup.','Pion (♟) : 1 case en avant (2 au premier coup), prend en diagonale ; promu en tour ou cavalier.','Pionne : 1 pas en diagonale au premier coup, 1 ou 2 aux suivants ; prend droit devant ; promue en fou ou dame.','Pion et pionne : quand l’un prend l’autre, les deux disparaissent. Les pions peuvent prendre en passant. Le roi ne va que sur les 6 cases voisines.','Roque : le roi peut roquer avec une tour ou la dame (compte pour 1 coup).','Les autres pièces se déplacent comme aux échecs, adaptées à l’hexagone. But : l’échec et mat. La rangée arrière est aléatoire, sans pièces identiques côte à côte.','Canon : il y en a 2 au départ et les pions ne peuvent pas être promus en canon. Son déplacement dépend de la couleur de sa case : blanche = vertical et diagonal, noire = horizontal et diagonal, grise = saut en L. Quand il capture, il explose : lui, la pièce prise et toutes les pièces (sauf les pions) des 6 cases voisines disparaissent. Faire exploser le roi adverse fait gagner ; un coup qui ferait exploser votre propre roi est interdit.','Pion vétéran ★ : quand un pion ou une pionne atteint la rangée centrale (ou la dépasse), il devient vétéran. Il joue pareil, mais peut aussi avancer et prendre vers l’arrière.','Remise en jeu : après avoir pris une pièce adverse (sauf la dame), vous pouvez la replacer comme vôtre sur n’importe quelle case vide, dans le même coup, sans donner échec. Si l’adversaire prend la pièce replacée, elle ne peut pas être replacée à nouveau. Seuls les pions et pionnes vétérans se placent dans la bande centrale (ils restent vétérans) ; les autres vont sur n’importe quelle case vide. Les prises du canon et pion × pionne ne donnent rien à replacer.'],dr:'Replacer la pièce prise :',sk:'Passer'},
+de:{t:'Schach 2',bot:'gegen Computer',two:'2 Spieler',ng:'Neues Spiel',man:'Anleitung',w:'Weiß',b:'Schwarz',mv:'Zug',chk:'Schach!',mate:'Schachmatt. Sieger: {s}',draw:'Remis: kein legaler Zug',promo:'Umwandeln in:',h:['Brett: 169 sechseckige Felder in 3 Farben (schwarz, grau, weiß). Gleichfarbige Felder berühren sich nie.','Jeder Zug besteht aus 2 Teilzügen. Greift dein 1. Teilzug eine Figur neu an, darfst du sie im 2. nicht schlagen.','Bauer (♟): 1 Feld vorwärts (2 beim ersten Zug), schlägt diagonal; wird zu Turm oder Springer.','Bäuerin: 1 Schritt diagonal vorwärts im ersten Zug, 1 oder 2 in späteren; schlägt geradeaus; wird zu Läufer oder Dame.','Bauer und Bäuerin: schlägt einer den anderen, verschwinden beide. Bauern dürfen en passant schlagen. Der König zieht nur auf die 6 Nachbarfelder.','Rochade: Der König kann mit einem Turm oder der Dame rochieren (zählt als 1 Teilzug).','Die übrigen Figuren ziehen wie im Schach, angepasst an das Sechseck. Ziel: Schachmatt. Die Grundreihe startet zufällig, ohne gleiche Figuren nebeneinander.','Kanone: Es gibt 2 zu Beginn, Bauern können nicht zur Kanone umgewandelt werden. Ihre Züge hängen von der Feldfarbe ab: weiß = vertikal und diagonal, schwarz = horizontal und diagonal, grau = L-Sprung. Beim Schlagen explodiert sie: sie selbst, die geschlagene Figur und alle Figuren (außer Bauern) auf den 6 Nachbarfeldern verschwinden. Das Sprengen des gegnerischen Königs gewinnt; ein Zug, der den eigenen König sprengen würde, ist illegal.','Veteranen-Bauer ★: Erreicht ein Bauer oder eine Bäuerin die mittlere Reihe (oder zieht darüber hinaus), wird er zum Veteranen. Er zieht gleich, kann aber auch rückwärts ziehen und schlagen.','Wiedereinsetzen: Nach dem Schlagen einer gegnerischen Figur (außer der Dame) darfst du sie im selben Zug als deine auf ein beliebiges leeres Feld setzen, sofern sie kein Schach gibt. Schlägt der Gegner die eingesetzte Figur, darf sie nicht erneut eingesetzt werden. Nur Veteranen-Bauern und -Bäuerinnen müssen im Mittelstreifen eingesetzt werden (sie bleiben Veteranen); normale auf jedes leere Feld. Kanonen-Schläge und Bauer × Bäuerin geben nichts zum Einsetzen.'],dr:'Geschlagene Figur setzen:',sk:'Überspringen'}
+};
+let lg=(navigator.language||'en').slice(0,2);if(!L[lg])lg='en';
+let mode='bot',G,NOANIM=0,SUP=0;
+const $=i=>document.getElementById(i),K=(q,r)=>q+','+r,pk=k=>k.split(',').map(Number);
+const R=7,onB=(q,r)=>Math.abs(q)<=R&&Math.abs(r)<=R&&Math.abs(q+r)<=R;
+const E=[[0,-1],[0,1],[1,-1],[1,0],[-1,0],[-1,1]],V=[[1,1],[2,-1],[1,-2],[-1,-1],[-2,1],[-1,2]],RK=[[0,-1],[0,1],[2,-1],[-2,1]],AL=E.concat(V),CB=[[2,-1],[-2,1],[1,-1],[1,0],[-1,0],[-1,1]],NN=[];
+for(let a=-3;a<=3;a++)for(let c=-3;c<=3;c++)if(Math.max(Math.abs(a),Math.abs(c),Math.abs(a+c))==3&&!(a%3==0&&c%3==0))NN.push([a,c]);
+const SY={K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟',S:'◆',C:'✹'};
+const cc=(q,r)=>((q-r)%3+3)%3;
+function tg(q,r,p){const o=[],f=p.c=='w'?-1:1,ad=(a,c)=>onB(a,c)&&o.push(K(a,c));
+ if(p.t=='K')E.forEach(d=>ad(q+d[0],r+d[1]));
+ else if(p.t=='N')NN.forEach(d=>ad(q+d[0],r+d[1]));
+ else if(p.t=='P'){const A=[[1,-1],[-1,0]],B=[[-1,1],[1,0]];(p.v?A.concat(B):f<0?A:B).forEach(d=>ad(q+d[0],r+d[1]))}
+ else if(p.t=='S'){ad(q,r+f);if(p.v)ad(q,r-f)}
+ else if(p.t=='C'&&cc(q,r)==1)NN.forEach(d=>ad(q+d[0],r+d[1]));
+ else(p.t=='R'?RK:p.t=='B'?V:p.t=='C'?(cc(q,r)==0?E:CB):AL).forEach(d=>{let a=q+d[0],c=r+d[1];while(onB(a,c)){o.push(K(a,c));if(G.cur[K(a,c)])break;a+=d[0];c+=d[1]}});
+ return o}
+function atk(b,c){G.cur=b;const s=new Set();for(const k in b){const p=b[k];if(p.c==c){const[q,r]=pk(k);tg(q,r,p).forEach(x=>s.add(x))}}return s}
+function chk(b,c){let kk,ok;for(const k in b)if(b[k].t=='K'){if(b[k].c==c)kk=k;else ok=k}
+ if(!kk)return true;const o=c=='w'?'b':'w';if(atk(b,o).has(kk))return true;
+ const near=(k,x)=>{const[q,r]=pk(k);return E.some(d=>K(q+d[0],r+d[1])==x)};
+ for(const k in b){const p=b[k];if(p.c!=o||p.t!='C')continue;const[q,r]=pk(k);
+  for(const t of tg(q,r,p)){const x=b[t];if(x&&x.c==c&&near(t,kk)&&!(ok&&near(t,ok)))return true}}
+ return false}
+function app(b,m,pr){const n={};for(const k in b)n[k]={...b[k]};const p=n[m.from],t=n[m.to];delete n[m.from];p.m=1;
+ if(t&&p.t!=t.t&&'PS'.includes(p.t)&&'PS'.includes(t.t))delete n[m.to];else n[m.to]=p;
+ if(m.ep)delete n[m.ep];if(m.cs){n[m.cs[1]]=n[m.cs[0]];delete n[m.cs[0]];n[m.cs[1]].m=1}
+ if(p.t=='C'&&t){delete n[m.to];const[q,r]=pk(m.to);E.forEach(d=>{const x=K(q+d[0],r+d[1]);if(n[x]&&!'PS'.includes(n[x].t))delete n[x]})}
+ {const x=n[m.to];if(x&&x===p&&'PS'.includes(x.t)){const[a,c]=pk(m.to),h=2*c+a;if(x.c=='w'?h<=1:h>=-1)x.v=1}}
+ if(pr&&n[m.to]){n[m.to].t=pr;delete n[m.to].v}return n}
+function needP(b,m){if(G.m3)return 0;const p=b[m.from],t=b[m.to];if(!'PS'.includes(p.t))return 0;if(t&&p.t!=t.t&&'PS'.includes(t.t))return 0;const[q,r]=pk(m.to),f=p.c=='w'?-1:1,a=pk(m.from);if(((2*r+q)-(2*a[1]+a[0]))*f<=0)return 0;return !onB(q,r+f)}
+function pseudo(b,c){const o=[],f=c=='w'?-1:1;G.cur=b;
+ for(const k in b){const p=b[k];if(p.c!=c)continue;const[q,r]=pk(k),add=t=>o.push({from:k,to:t});
+  if(p.t=='P'){if(onB(q,r+f)&&!b[K(q,r+f)]){add(K(q,r+f));if(!p.m&&onB(q,r+2*f)&&!b[K(q,r+2*f)])add(K(q,r+2*f))}if(p.v&&onB(q,r-f)&&!b[K(q,r-f)])add(K(q,r-f));if(G.ep&&G.ep.c!=c)tg(q,r,{...p,v:0}).forEach(t=>{if(!b[t]&&G.ep.to==t)o.push({from:k,to:t,ep:G.ep.cap})});
+   tg(q,r,p).forEach(t=>b[t]&&b[t].c!=c&&add(t))}
+  else if(p.t=='S'){const F=[[1,-2],[-1,-1]],Bk=[[-1,2],[1,1]];(p.v?F.concat(Bk):f<0?F:Bk).forEach(d=>(p.m?[1,2]:[1]).forEach(n=>{const a=q+n*d[0],e=r+n*d[1];onB(a,e)&&!b[K(a,e)]&&(n==1||!b[K(q+d[0],r+d[1])])&&add(K(a,e))}));tg(q,r,p).forEach(t=>b[t]&&b[t].c!=c&&add(t))}
+  else tg(q,r,p).forEach(t=>(!b[t]||b[t].c!=c)&&add(t))}
+ return o}
+function legal(b,c,forb){const out=[],o=c=='w'?'b':'w';
+ pseudo(b,c).forEach(m=>{const t=b[m.to];if(t&&(t.t=='K'||forb.has(m.to)))return;if(!chk(app(b,m),c))out.push(m)});
+ const at=atk(b,o),bk=G.back[c];
+ bk.forEach((kk,i)=>{const kp=b[kk];if(!kp||kp.t!='K'||kp.m||at.has(kk))return;
+  bk.forEach((pr,j)=>{const pp=b[pr];if(!pp||pp.c!=c||(pp.t!='R'&&pp.t!='Q')||pp.m||Math.abs(i-j)<3)return;
+   const d=Math.sign(j-i);for(let x=Math.min(i,j)+1;x<Math.max(i,j);x++)if(b[bk[x]])return;
+   const k1=bk[i+d],k2=bk[i+2*d];if(at.has(k1)||at.has(k2))return;out.push({from:kk,to:k2,cs:[pr,k1]})})});
+ return out}
+function enemyAtk(){const s=new Set();atk(G.b,G.t).forEach(k=>G.b[k]&&G.b[k].c!=G.t&&s.add(k));return s}
+const isBot=()=>mode=='bot'&&G.t=='b'&&!G.over;
+function startTurn(){if(G.ep&&G.ep.c==G.t)G.ep=null;G.l=1;G.forb=new Set();G.a0=enemyAtk();G.mv=legal(G.b,G.t,G.forb);
+ if(!G.mv.length)G.over=chk(G.b,G.t)?'m':'d';render();if(isBot())setTimeout(botTick,450)}
+function play(m,pr){if(G.m3){if(mode=='3p'&&G.sub=='online'&&!RX&&OL&&OL.c==G.t)olSend({t:'mv',m});return play3(m)}if(mode=='online'&&OL&&!RX&&G.t==OL.c)olSend({t:'mv',m,pr});G.last=analyze(m);G.n=(G.n|0)+1;if(G.b[m.to]||m.ep)G.cap=1;const pc=G.b[m.from],a=pk(m.from),z=pk(m.to),cp=G.b[m.to]||(m.ep&&G.b[m.ep])||null;const boom=pc.t=='C'&&!!G.b[m.to];G.anim=NOANIM?null:{to:m.to,from:m.from};if(boom)G.fx=m.to;snd(boom?2:(G.b[m.to]||m.ep)?1:0);G.b=app(G.b,m,pr);G.pend=null;G.sel=null;
+ {const o=G.t=='w'?'b':'w';if(!Object.values(G.b).some(x=>x.c==o&&x.t=='K')){G.t=o;G.over='m';G.mv=[];render();return}}if(pc.t=='P'&&a[0]==z[0]&&Math.abs(z[1]-a[1])==2)G.ep={to:K(a[0],(a[1]+z[1])/2),cap:m.to,c:G.t};
+ const dp=cp&&pc.t!='C'&&!cp.d&&cp.t!='Q'&&cp.t!='K'&&!(pc.t!=cp.t&&'PS'.includes(pc.t)&&'PS'.includes(cp.t));
+ if(dp){const cells=dropCells(G.b,cp.t,G.t,cp.v);if(cells.size){G.drop={t:cp.t,c:G.t,cells,v:cp.v};G.dm=0;render();if(isBot())setTimeout(botTick,450);return}}
+ finish()}
+function finish(){if(G.l==1){const a1=enemyAtk();G.forb=new Set([...a1].filter(k=>!G.a0.has(k)));G.mv=legal(G.b,G.t,G.forb);
+  if(G.mv.length){G.l=2;render();if(isBot())setTimeout(botTick,450);return}}
+ G.t=G.t=='w'?'b':'w';startTurn()}
+function botTick(){if(G.over||ED)return;if(G.m3)return bot3();if(G.drop)botDrop();else botPlay()}
+function nr(k,x){const[q,r]=pk(k);return E.some(d=>K(q+d[0],r+d[1])==x)}
+function dropCells(b,t,c,v){const o=c=='w'?'b':'w',s=new Set(),ps='PS'.includes(t);let ok,mk;for(const k in b)if(b[k].t=='K'){if(b[k].c==o)ok=k;else mk=k}
+ for(let q=-R;q<=R;q++)for(let r=-R;r<=R;r++){if(!onB(q,r))continue;const k=K(q,r);if(b[k]||(ps&&v&&Math.abs(2*r+q)>1)||(ps&&!v&&!onB(q,r+(c=='w'?-1:1))))continue;
+  const b2={...b},p={t,c,m:1,d:1};if(ps&&v)p.v=1;b2[k]=p;G.cur=b2;let bad=false;const T=tg(q,r,p);
+  if(ok){if(T.includes(ok))bad=true;else if(t=='C')for(const x of T){const y=b2[x];if(y&&y.c==o&&nr(x,ok)&&!(mk&&nr(x,mk))){bad=true;break}}}
+  if(!bad)s.add(k)}
+ return s}
+function doDrop(k){const d=G.drop;if(!d)return;if(mode=='online'&&OL&&!RX&&d.c==OL.c)olSend({t:'dr',k});G.drop=null;G.dm=0;if(k){const p={t:d.t,c:d.c,m:1,d:1};if(d.v)p.v=1;G.b[k]=p;snd(0)}finish()}
+function botDrop(){const d=G.drop,o=d.c=='w'?'b':'w',val={P:1,S:1.2,N:3,B:3,R:5,Q:9,K:0,C:4};let best,bs=-1e9;
+ d.cells.forEach(k=>{const b2={...G.b},p={t:d.t,c:d.c,m:1,d:1};if(d.v)p.v=1;b2[k]=p;G.cur=b2;const[q,r]=pk(k);let sc=Math.random()*.3;
+  tg(q,r,p).forEach(x=>{const y=b2[x];if(y&&y.c==o)sc+=val[y.t]*.4});sc+=.1*(R-Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r)));
+  if(atk(b2,o).has(k))sc-=val[d.t]*.5;if(sc>bs){bs=sc;best=k}});
+ doDrop(best)}
+function pcs(p,x,y,k){const s=pcs0(p,x,y,k);return p.v&&'PS'.includes(p.t)?s.slice(0,-4)+'<text x="'+(x+.45)+'" y="'+(y+.5)+'" font-size=".5" text-anchor="middle" dominant-baseline="central" fill="#f2b705" stroke="#222" stroke-width=".04">★</text></g>':s}
+function botPlay(){if(G.over||ED)return;const o=G.t=='w'?'b':'w',val={P:1,S:1.2,N:3,B:3,R:5,Q:9,K:0,C:4};let best,bs=-1e9;const lv=Math.max(1,Math.min(4000,+$('lv').value||1500)),sk=(lv-1)/3999,nzv=6*Math.pow(1-sk,2.2)+.03,cand=[];const mt=b=>{let s=0;for(const k in b)s+=(b[k].c==G.t?1:-1)*val[b[k].t];return s};
+ G.mv.forEach(m=>{const p=G.b[m.from],t=G.b[m.to],pr=needP(G.b,m)?(p.t=='S'?'Q':'R'):null,b2=app(G.b,m,pr);let s=Math.random()*nzv;
+  if(p.t=='C'&&t)s+=mt(b2)-mt(G.b);else if(t)s+=val[t.t]-(p.t!=t.t&&'PS'.includes(p.t)&&'PS'.includes(t.t)?val[p.t]:0);if(pr)s+=5;if(m.cs)s+=.5;
+  const[q,r]=pk(m.to);s+=.05*(R-Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r)));
+  if(b2[m.to]&&atk(b2,o).has(m.to))s-=val[b2[m.to].t]*.8;if(chk(b2,o))s+=.6;if(!Object.values(b2).some(x=>x.c==o&&x.t=='K'))s+=1e3;
+  cand.push([s,m,pr,b2])});cand.sort((a,c)=>c[0]-a[0]);if(sk>.25)cand.slice(0,4+Math.floor(sk*14)).forEach(x=>{let w=0;legal(x[3],o,new Set()).forEach(y=>{const t=x[3][y.to];if(t)w=Math.max(w,val[t.t])});x[0]-=w*Math.min(1,sk*1.4)});cand.sort((a,c)=>c[0]-a[0]);best=cand[0].slice(1,3);
+ play(best[0],best[1])}
+const BASE=['K','Q','R','R','R','N','N','N','B','B','B','B','B','C','C'];
+function randSetup(o){if(!o)do{o=BASE.slice().sort(()=>Math.random()-.5)}while(o.some((x,i)=>i&&x==o[i-1]));
+ const b={},back={w:[],b:[]};
+ o.forEach((t,i)=>{const q=i-R,r=Math.min(R,R-q),pt=i%2?'S':'P';
+  b[K(q,r)]={t,c:'w'};b[K(-q,-r)]={t,c:'b'};back.w.push(K(q,r));back.b.push(K(-q,-r));
+  b[K(q,r-1)]={t:pt,c:'w'};b[K(-q,1-r)]={t:pt,c:'b'}});
+ return{b,back}}
+function newGame(){const{b,back}=randSetup();
+ G={b,back,t:'w',pend:null,sel:null,cur:b};if(chk(b,'w')||chk(b,'b'))return newGame();START=JSON.parse(JSON.stringify(b));startTurn()}
+const hp=(x,y)=>[0,1,2,3,4,5].map(a=>(x+.97*Math.cos(a*Math.PI/3)).toFixed(2)+','+(y+.97*Math.sin(a*Math.PI/3)).toFixed(2)).join(' ');
+let AC,sound=true,RV;
+function snd(c){if(!sound)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state=='suspended')AC.resume();const t=AC.currentTime,sr=AC.sampleRate,D=AC.destination,rnd=.9+Math.random()*.2;
+ const nz=(len,pw)=>{const n=AC.createBuffer(1,Math.floor(sr*len),sr),d=n.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,pw);return n};
+ if(!RV){RV=AC.createConvolver();RV.buffer=nz(1.4,3);const rg=AC.createGain();rg.gain.value=.3;RV.connect(rg);rg.connect(D)}
+ const ns=(w,f,q,v,ty,dec)=>{const s=AC.createBufferSource(),fl=AC.createBiquadFilter(),g=AC.createGain();s.buffer=nz(dec,2.5);fl.type=ty;fl.frequency.value=f*rnd;fl.Q.value=q;g.gain.value=v;s.connect(fl);fl.connect(g);g.connect(D);g.connect(RV);s.start(w)};
+ const th=(w,f0,f1,v,d)=>{const o=AC.createOscillator(),g=AC.createGain();o.frequency.setValueAtTime(f0*rnd,w);o.frequency.exponentialRampToValueAtTime(f1,w+d);g.gain.setValueAtTime(v,w);g.gain.exponentialRampToValueAtTime(.001,w+d);o.connect(g);g.connect(D);g.connect(RV);o.start(w);o.stop(w+d+.02)};
+ const tap=(w,v)=>{ns(w,1100+Math.random()*500,2.5,v*2.5,'bandpass',.035);ns(w,420,1.2,v*1.5,'bandpass',.07);th(w,170,70,v*.5,.09)};
+ if(c==2){tap(t,.8);const w=t+.04;ns(w,4000,.5,1.6,'highpass',.12);ns(w,900,.7,2.4,'lowpass',.9);th(w,95,26,1.1,.9);for(let i=0;i<9;i++)ns(w+.12+Math.random()*.7,1500+Math.random()*2500,3,.1+.35*Math.random(),'bandpass',.03)}
+ else if(c==1){tap(t,.9);tap(t+.07+Math.random()*.02,.5)}else tap(t,.8)}catch(e){}}
+function pcs0(p,x,y,k){const w=p.c=='w',f=CL[p.c]||'#111',s=p.c=='w'||p.c=='y'?'#111':'#fff';
+ if(p.t=='S')return '<g data-pc="'+k+'"><g transform="translate('+x+','+(y+.1)+')" fill="'+f+'" stroke="'+s+'" stroke-width=".07" stroke-linejoin="round"><circle cy="-.58" r=".2"/><circle cy="-.82" r=".09"/><path d="M-.13,-.38Q-.08,-.18-.46,.4L.46,.4Q.08,-.18.13,-.38Z"/><rect x="-.5" y=".4" width="1" height=".14" rx=".07"/><path d="M-.15,-.12H.15" fill="none"/><path d="M0,.06l.11,.13-.11,.13-.11-.13z" fill="'+s+'" stroke="none"/></g></g>';
+ if(p.t=='C')return '<g data-pc="'+k+'"><g transform="translate('+x+','+(y+.05)+')" fill="'+f+'" stroke="'+s+'" stroke-width=".07" stroke-linejoin="round"><g transform="rotate(38 -.05 .12)"><rect x="-.17" y="-.7" width=".34" height=".82" rx=".08"/><rect x="-.24" y="-.78" width=".48" height=".16" rx=".06"/></g><circle cx="-.05" cy=".12" r=".3"/><circle cx="-.05" cy=".12" r=".09" fill="'+s+'" stroke="none"/><rect x="-.5" y=".44" width="1" height=".12" rx=".06"/></g></g>';
+ return '<g data-pc="'+k+'"><text x="'+x+'" y="'+(y+.06)+'" font-size="1.5" text-anchor="middle" dominant-baseline="central" paint-order="stroke" fill="'+f+'" stroke="'+s+'" stroke-width="'+(w?.09:.06)+'">'+SY[p.t]+'</text></g>'}
+let ED=null,EC='w',EP='P',EV=0,START=null;
+const PL={en:['Place it','Tap a highlighted cell','Back'],pt:['Recolocar','Toque numa casa destacada','Voltar'],es:['Colocar','Toca una casilla resaltada','Volver'],ru:['Поставить','Нажмите на подсвеченную клетку','Назад'],uk:['Поставити','Натисніть на підсвічену клітинку','Назад'],fr:['Replacer','Touchez une case en surbrillance','Retour'],de:['Einsetzen','Tippe auf ein markiertes Feld','Zurück']};
+const VT={en:'Veteran',pt:'Veterano',es:'Veterano',ru:'Ветеран',uk:'Ветеран',fr:'Vétéran',de:'Veteran'};
+const RS={en:'Reset board',pt:'Resetar tabuleiro',es:'Restablecer tablero',ru:'Сбросить доску',uk:'Скинути дошку',fr:'Réinitialiser',de:'Brett zurücksetzen'};
+const ET={en:['Board editor','Clear','Play this board','Each side needs exactly one king.'],pt:['Editor de tabuleiro','Limpar','Jogar deste tabuleiro','Cada lado precisa de exatamente um rei.'],es:['Editor de tablero','Limpiar','Jugar este tablero','Cada bando necesita exactamente un rey.'],ru:['Редактор доски','Очистить','Играть с этой доски','У каждой стороны должен быть ровно один король.'],uk:['Редактор дошки','Очистити','Грати з цієї дошки','У кожної сторони має бути рівно один король.'],fr:['Éditeur de plateau','Effacer','Jouer ce plateau','Chaque camp doit avoir exactement un roi.'],de:['Brett-Editor','Leeren','Dieses Brett spielen','Jede Seite braucht genau einen König.']};
+const AN={en:['Brilliant','Great','Best','Inaccuracy','Mistake','Blunder'],pt:['Brilhante','Ótima','Melhor','Imprecisão','Erro','Erro grave'],es:['Brillante','Excelente','Mejor','Imprecisión','Error','Error grave'],ru:['Блестяще','Отлично','Лучший','Неточность','Ошибка','Грубая ошибка'],uk:['Блискуче','Чудово','Найкраще','Неточність','Помилка','Груба помилка'],fr:['Brillant','Excellent','Meilleur','Imprécision','Erreur','Gaffe'],de:['Brillant','Stark','Bester','Ungenauigkeit','Fehler','Patzer']};
+Object.entries({en:['Book','Excellent','Good','Miss'],pt:['Livro','Excelente','Bom','Perdida'],es:['Libro','Excelente','Bueno','Perdida'],ru:['Теория','Хороший','Нормальный','Упущено'],uk:['Теорія','Хороший','Нормальний','Упущено'],fr:['Théorie','Excellent','Bon','Raté'],de:['Buch','Sehr gut','Gut','Verpasst']}).forEach(([k,v])=>AN[k].push(...v));
+function analyze(m){const c=G.t,o=c=='w'?'b':'w',val={P:1,S:1.2,N:3,B:3,R:5,Q:9,K:0,C:4};
+ const mat=b=>{let s=0;for(const k in b)s+=(b[k].c==c?1:-1)*val[b[k].t];return s};
+ const sc=x=>{const b2=app(G.b,x);let w=0;legal(b2,o,new Set()).forEach(y=>{const t=b2[y.to];if(t)w=Math.max(w,val[t.t])});return mat(b2)-w};
+ const a=G.mv.map(x=>[x,sc(x)]).sort((p,q)=>q[1]-p[1]),me=a.find(x=>x[0]===m)[1],loss=a[0][1]-me,gap=a.length>1?a[0][1]-a[1][1]:0;
+ const n=(G.n|0)+1,isCap=!!G.b[m.to]||!!m.ep;G.er=G.er||{};let s;
+ if(loss>=1.5&&G.er[o])s=['✕',9,'#d9636e'];
+ else if(loss>=3)s=['??',5,'#ca3431'];else if(loss>=1.5)s=['?',4,'#e58f2a'];else if(loss>=.6)s=['?!',3,'#d9a400'];
+ else if(n<=8&&!G.cap&&!isCap)s=['📖',6,'#a88865'];
+ else if(loss<=.05)s=gap>=4?['!!',0,'#1baca6']:gap>=1.5?['!',1,'#5b8bb0']:['★',2,'#7fa650'];
+ else if(loss<=.3)s=['👍',7,'#96bc4b'];else s=['✓',8,'#95b776'];
+ G.er[c]=!!s&&s[1]>=3&&s[1]<=5;
+ return s?{to:m.to,sym:s[0],i:s[1],col:s[2]}:null}
+function bdg(){const l=G.last;if(!l||ED)return '';const[q,r]=pk(l.to),x=1.5*q+.62,y=Math.sqrt(3)*(r+q/2)-.6;return '<circle cx="'+x+'" cy="'+y+'" r=".36" fill="'+l.col+'" pointer-events="none"/><text x="'+x+'" y="'+(y+.02)+'" font-size=".42" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="#fff" pointer-events="none">'+l.sym+'</text>'}
+function post(){const T=ET[lg];const on=mode=='online'||(mode=='3p'&&$('s3').value=='online');$('on').hidden=!on;$('lw').hidden=mode!='bot'&&mode!='3p';$('s3').hidden=mode!='3p';$('lv2').hidden=!(mode=='3p'&&$('s3').value=='bots');
+ if(on){const o=OT[lg]||OT.en;$('oc').textContent=o[1];$('oj').textContent=o[2];$('oq').textContent=o[3];$('el').textContent='Elo '+EL;$('cd').placeholder=o[0];
+  if(OL&&OL.c&&OL.opp){const me=[NM,EL],op=[OL.opp.name,OL.opp.elo],w=OL.c=='w'?me:op,k=OL.c=='w'?op:me;$('oi').textContent='⚪ '+w[0]+' ('+w[1]+')  ×  ⚫ '+k[0]+' ('+k[1]+')'}}
+$('ed1').textContent=T[0];$('ed1').className=ED?'on':'';
+ $('an').textContent=G.last&&!ED?G.last.sym+' '+AN[lg][G.last.i]:'';
+ const e=$('ep');e.hidden=!ED;if(ED)e.innerHTML=['K','Q','R','B','N','P','S','C'].map(t=>'<button data-t="'+t+'" class="'+(EP==t?'on':'')+'"><svg viewBox="-1 -1 2 2" width="30" height="30">'+pcs({t,c:EC,v:EV&&'PS'.includes(t)?1:0},0,0,'')+'</svg></button>').join('')+'<button data-t="x" class="'+(EP=='x'?'on':'')+'">✕</button><button data-v="1" class="'+(EV?'on':'')+'">★ '+(VT[lg]||VT.en)+': '+(EV?'✓':'✗')+'</button><button data-c="1">'+(EC=='w'?'⚪':'⚫')+'</button><button data-a="clr">'+T[1]+'</button><button data-a="rst">'+(RS[lg]||RS.en)+'</button><button data-a="go">'+T[2]+'</button>'}
+function render(){if(mode=='online'&&OL&&OL.c&&G.over&&!OL.done)eloUpd();const s=L[lg];document.documentElement.lang=lg;$('lg').value=lg;document.title=s.t;
+ $('ti').textContent=s.t;$('b1').textContent=s.bot;$('b2').textContent=s.two;$('ng').textContent=s.ng;$('mn').textContent=s.man;
+ $('b1').className=mode=='bot'?'on':'';$('b2').className=mode=='2p'?'on':'';$('b3').className=mode=='online'?'on':'';$('b3').textContent='Online';$('b4').textContent=({pt:'3 jogadores',en:'3 players'})[lg]||'3 players';$('b4').className=mode=='3p'?'on':'';
+ $('mm').innerHTML=s.h.map(x=>'<li>'+x+'</li>').join('')+(G.m3?'<li>'+(H3[lg]||H3.en)+'</li>':'');
+ const side=c=>s[c];
+ $('st').textContent=G.m3?st3():ED?ET[lg][0]:G.over=='m'?s.mate.replace('{s}',side(G.t=='w'?'b':'w')):G.over=='d'?s.draw:side(G.t)+' — '+s.mv+' '+G.l+'/2'+(chk(G.b,G.t)?' — '+s.chk:'');
+ $('pr').innerHTML=G.pend?s.promo+(('PS'.indexOf(G.b[G.pend.from].t)?['B','Q']:['R','N']).map(t=>'<button data-p="'+t+'">'+SY[t]+'</button>').join('')):G.drop?s.dr+' <svg viewBox="-1 -1 2 2" style="width:30px;height:30px;display:inline-block;margin:0 4px;vertical-align:middle">'+pcs({t:G.drop.t,c:G.drop.c},0,0,'')+'</svg>'+(lk()?'':G.dm?'<span class="hint"><b>'+PL[lg][1]+'</b></span><button class="t" data-back="1">'+PL[lg][2]+'</button><button class="t" data-skip="1">'+s.sk+'</button>':'<button class="t" data-place="1">'+PL[lg][0]+'</button><button class="t" data-skip="1">'+s.sk+'</button>'):'';
+ const dest=new Map((G.sel?G.mv.filter(m=>m.from==G.sel):[]).map(m=>[m.to,m]));let h='';
+ for(let q=-R;q<=R;q++)for(let r=-R;r<=R;r++){if(!onB(q,r))continue;const k=K(q,r),x=1.5*q,y=Math.sqrt(3)*(r+q/2),p=(ED?ED.b:G.b)[k];
+  h+='<g data-k="'+k+'"><polygon points="'+hp(x,y)+'" fill="'+['#ececec','#a3a3a3','#575757'][((q-r)%3+3)%3]+'"'+(G.sel==k?' stroke="var(--ac)" stroke-width=".22"':'')+'/>';
+  if(p)h+=pcs(p,x,y,k);
+  if(dest.has(k))h+=p?'<circle cx="'+x+'" cy="'+y+'" r=".8" fill="none" stroke="var(--ac)" stroke-width=".18"/>':'<circle cx="'+x+'" cy="'+y+'" r=".3" fill="var(--ac)"/>';
+  if(G.drop&&G.dm&&G.drop.cells.has(k))h+='<circle cx="'+x+'" cy="'+y+'" r=".34" fill="var(--ac)" opacity=".85" stroke="#fff" stroke-width=".06"/>';
+  h+='</g>'}
+ h+=bdg();$('bd').innerHTML=h;post();if(G.fx){const[q,r]=pk(G.fx),c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('cx',1.5*q);c.setAttribute('cy',Math.sqrt(3)*(r+q/2));c.setAttribute('r',2.1);c.setAttribute('fill','#ff8a1f');c.setAttribute('pointer-events','none');c.style.transformBox='fill-box';c.style.transformOrigin='center';$('bd').appendChild(c);G.fx=null;if(c.animate)c.animate([{transform:'scale(.15)',opacity:.95},{transform:'scale(1)',opacity:0}],{duration:520,easing:'ease-out'}).onfinish=()=>c.remove();else c.remove()}
+if(G.anim){const a=G.anim,el=$('bd').querySelector('[data-pc="'+a.to+'"]');G.anim=null;if(el&&el.animate){const A=pk(a.from),B=pk(a.to);el.style.pointerEvents='none';$('bd').appendChild(el);el.animate([{transform:'translate('+(1.5*(A[0]-B[0]))+'px,'+(Math.sqrt(3)*((A[1]-B[1])+(A[0]-B[0])/2))+'px)'},{transform:'translate(0,0)'}],{duration:280,easing:'ease-out'})}}}
+function svgPt(e){const v=$('bd'),pt=v.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const m=v.getScreenCTM();return m?pt.matrixTransform(m.inverse()):{x:0,y:0}}
+function cellXY(x,y){const q=x/1.5,r=y/Math.sqrt(3)-q/2,w=-q-r;let a=Math.round(q),b=Math.round(r),c=Math.round(w);const da=Math.abs(a-q),db=Math.abs(b-r),dc=Math.abs(c-w);if(da>db&&da>dc)a=-b-c;else if(db>dc)b=-a-c;return onB(a,b)?K(a,b):null}
+const cellAt=e=>{const p=svgPt(e);return cellXY(p.x,p.y)};
+let DR=null;
+function dragEnd(){if(DR&&DR.gh)DR.gh.remove();DR=null}
+$('bd').addEventListener('pointerdown',e=>{if(ED||G.over||G.pend||G.drop||lk()||(e.pointerType=='mouse'&&e.button!==0))return;
+ const k=cellAt(e),p=k&&G.b[k];if(!p||p.c!=G.t||!G.mv.some(m=>m.from==k))return;
+ try{$('bd').setPointerCapture(e.pointerId)}catch(x){}
+ DR={k,x:e.clientX,y:e.clientY,on:0,id:e.pointerId,t:e.pointerType};if(G.sel!=k){G.sel=k;render()}});
+$('bd').addEventListener('pointermove',e=>{if(!DR||e.pointerId!=DR.id)return;
+ if(!DR.on){if(Math.hypot(e.clientX-DR.x,e.clientY-DR.y)<7)return;const src=$('bd').querySelector('[data-pc="'+DR.k+'"]');if(!src){dragEnd();return}
+  DR.on=1;DR.gh=src.cloneNode(true);DR.gh.setAttribute('pointer-events','none');src.setAttribute('opacity','.3');$('bd').appendChild(DR.gh);const A=pk(DR.k);DR.cx=1.5*A[0];DR.cy=Math.sqrt(3)*(A[1]+A[0]/2)}
+ const pt=svgPt(e),oy=DR.t=='touch'?-1.1:0;DR.px=pt.x;DR.py=pt.y+oy;DR.gh.setAttribute('transform','translate('+(DR.px-DR.cx)+','+(DR.py-DR.cy)+') scale(1.12)');DR.gh.style.transformOrigin=DR.px+'px '+DR.py+'px';e.preventDefault()});
+const dragUp=e=>{if(!DR||e.pointerId!=DR.id)return;const d=DR;dragEnd();if(!d.on)return;SUP=Date.now()+350;
+ const k2=e.type=='pointerup'?cellXY(d.px,d.py):null,m=k2&&G.mv.find(m=>m.from==d.k&&m.to==k2);
+ if(m){if(needP(G.b,m)){G.pend=m;render()}else{NOANIM=1;try{play(m)}finally{NOANIM=0}}}else render()};
+$('bd').addEventListener('pointerup',dragUp);$('bd').addEventListener('pointercancel',dragUp);
+$('bd').onclick=e=>{if(Date.now()<SUP)return;const gk=cellAt(e),g=gk?{dataset:{k:gk}}:null;if(g&&ED){if(EP=='x')delete ED.b[g.dataset.k];else{const np={t:EP,c:EC};if(EV&&'PS'.includes(EP))np.v=1;ED.b[g.dataset.k]=np}render();return}if(G.drop){if(!G.over&&!lk()&&G.dm&&g&&G.drop.cells.has(g.dataset.k))doDrop(g.dataset.k);return}if(!g||G.over||G.pend||lk())return;const k=g.dataset.k,p=G.b[k],m=G.sel&&G.mv.find(m=>m.from==G.sel&&m.to==k);
+ if(m){if(needP(G.b,m)){G.pend=m;render()}else play(m);return}
+ G.sel=p&&p.c==G.t&&G.mv.some(m=>m.from==k)?k:null;render()};
+$('pr').onclick=e=>{if(G.drop&&!lk()){if(e.target.closest('[data-place]')){G.dm=1;render();return}if(e.target.closest('[data-back]')){G.dm=0;render();return}}if(e.target.closest('[data-skip]')&&G.drop&&!lk()){doDrop(null);return}const t=e.target.dataset.p;if(t&&G.pend)play(G.pend,t)};
+$('lg').onchange=e=>{lg=e.target.value;render()};
+$('b1').onclick=()=>{offl();mode='bot';newGame()};$('b2').onclick=()=>{offl();mode='2p';newGame()};$('ng').onclick=()=>{if(mode=='3p')go3();else if(mode!='online')newGame()};
+$('ed1').onclick=()=>{if(mode=='online'||G.m3)return;ED=ED?null:{b:JSON.parse(JSON.stringify(G.b))};G.sel=null;render();if(!ED&&isBot())setTimeout(botTick,450)};
+$('ep').onclick=e=>{const bt=e.target.closest('button');if(!bt)return;const d=bt.dataset;
+ if(d.t)EP=d.t;else if(d.v)EV=EV?0:1;else if(d.c)EC=EC=='w'?'b':'w';else if(d.a=='clr')ED.b={};
+ else if(d.a=='rst'){let n;do{n=randSetup()}while(chk(n.b,'w')||chk(n.b,'b'));G.cur=ED.b;ED.b=n.b;START=JSON.parse(JSON.stringify(n.b))}
+ else if(d.a=='go'){const n={w:0,b:0};for(const k in ED.b)if(ED.b[k].t=='K')n[ED.b[k].c]++;if(n.w!=1||n.b!=1){$('st').textContent=ET[lg][3];return}
+  const nb={};for(const k in ED.b){const p={...ED.b[k]},vt=p.v;delete p.m;delete p.v;delete p.d;const[q,r]=pk(k),dy=p.c=='w'?-1:1,home=G.back[p.c].includes(k)||G.back[p.c].some(x=>{const[a,c]=pk(x);return K(a,c+dy)==k});if(!home)p.m=1;if('PS'.includes(p.t)&&vt)p.v=1;nb[k]=p}
+  ED=null;G={b:nb,back:G.back,t:'w',pend:null,sel:null,cur:nb,last:null};startTurn();return}
+ render()};
+$('sn').onclick=()=>{sound=!sound;$('sn').textContent=sound?'🔊':'🔇'};$('mn').onclick=()=>{$('mm').hidden=!$('mm').hidden};
+const SRV='https://chess2-server-mue0.onrender.com';
+const OT={pt:['Código','Criar partida','Entrar','Sala de espera','Conectando…','Aguardando adversário…','Código da partida: ','Adversário saiu — você venceu','Código inválido','Conexão perdida'],en:['Code','Create game','Join','Waiting room','Connecting…','Waiting for opponent…','Game code: ','Opponent left — you win','Invalid code','Connection lost']};
+const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+let NM=ls.get('x2n')||'Jogador',EL=+ls.get('x2e')||1000,OL=null,RX=0;
+const ot=i=>(OT[lg]||OT.en)[i],setInfo=t=>{$('oi').textContent=t},lk=()=>isBot()||(mode=='3p'?(!G.m3||isB3()||(G.sub=='online'&&(!OL||G.t!=OL.c))):mode=='online'&&(!OL||!OL.c||G.t!=OL.c));
+function offl(){if(OL&&OL.ws)try{OL.ws.close()}catch(e){}OL=null}
+function olSend(o){if(OL&&OL.ws&&OL.ws.readyState==1)OL.ws.send(JSON.stringify(o))}
+function eloUpd(){OL.done=1;const w=G.over=='m'?(G.t=='w'?'b':'w'):null,S=w?(w==OL.c?1:0):.5,ex=1/(1+Math.pow(10,(OL.opp.elo-EL)/400));EL=Math.max(0,Math.round(EL+32*(S-ex)));ls.set('x2e',EL)}
+function olConnect(first){offl();const st={ws:null,c:null,done:0};OL=st;setInfo(ot(4));let ws;try{ws=new WebSocket(SRV.replace(/^http/,'ws'))}catch(e){setInfo(ot(9));return}st.ws=ws;
+ ws.onopen=()=>olSend(first);
+ ws.onmessage=e=>{if(OL!==st)return;let m;try{m=JSON.parse(e.data)}catch(x){return}
+  if(m.t=='code')setInfo(ot(6)+m.c);else if(m.t=='wait')setInfo(ot(5));else if(m.t=='err')setInfo(ot(8));
+  else if(m.t=='start'&&m.n==3){st.c=m.c;st.opp=null;st.done=1;mode='3p';new3(m.o,'online')}else if(m.t=='start'){st.c=m.c;st.opp=m.opp;st.done=0;const{b,back}=randSetup(m.o);G={b,back,t:'w',pend:null,sel:null,cur:b};START=JSON.parse(JSON.stringify(b));startTurn()}
+  else if(m.t=='mv'&&st.c){RX=1;try{play(m.m,m.pr)}finally{RX=0}}
+  else if(m.t=='dr'&&st.c){RX=1;try{doDrop(m.k)}finally{RX=0}}
+  else if(m.t=='left'&&G.m3){kill3(m.c);if(G.t==m.c)G.t=nx3(G.t);turn3()}else if(m.t=='left'&&st.c&&!G.over){G.over='m';G.t=st.c=='w'?'b':'w';setInfo(ot(7));render()}};
+ ws.onclose=()=>{if(OL===st&&!st.c)setInfo(ot(9))}}
+$('b3').onclick=()=>{offl();mode='online';ED=null;if(G.m3)newGame();render()};
+$('nm').value=NM;$('nm').oninput=()=>{NM=$('nm').value.trim().slice(0,16)||'Jogador';ls.set('x2n',NM)};
+const hi=()=>({name:NM,elo:EL});
+$('oc').onclick=()=>olConnect({t:'create',n:mode=='3p'?3:2,...hi()});
+$('oj').onclick=()=>olConnect({t:'join',code:$('cd').value.trim().toUpperCase(),...hi()});
+$('oq').onclick=()=>olConnect({t:'queue',n:mode=='3p'?3:2,...hi()});
+const P3=['u','r','y'],CL={w:'#fff',b:'#111',u:'#2f6fed',r:'#e03b3b',y:'#f2c418'},CN={pt:{u:'Azul',r:'Vermelho',y:'Amarelo'},en:{u:'Blue',r:'Red',y:'Yellow'}};
+const H3={pt:'3 jogadores (azul, vermelho, amarelo): 1 lance por turno, sem xeque — capturar ou explodir o rei elimina o jogador e todas as suas peças. Peões andam e capturam para casas mais próximas do centro e viram dama no centro. Vence o último rei vivo.',en:'3 players (blue, red, yellow): 1 move per turn, no check — capturing or exploding a king eliminates that player and all their pieces. Pawns move and capture toward the center and become queens there. Last king standing wins.'};
+const dd=(q,r)=>Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r)),nx3=c=>P3[(P3.indexOf(c)+1)%3],isB3=()=>G.m3&&!G.over&&G.sub=='bots'&&G.t!='u';
+const st3=()=>{const n=CN[lg]||CN.en;return G.over=='m'?'🏆 '+n[P3.find(c=>!G.dead.includes(c))]:G.over=='d'?L[lg].draw:'● '+n[G.t]+' — '+L[lg].mv+(G.sub=='online'&&OL&&OL.c?' ('+n[OL.c]+')':'')};
+function gen3(b,c){G.cur=b;const o=[];for(const k in b){const p=b[k];if(p.c!=c)continue;const[q,r]=pk(k);
+ if(p.t=='P')E.forEach(d=>{const a=q+d[0],e=r+d[1];if(!onB(a,e)||dd(a,e)>=dd(q,r))return;const t=K(a,e);if(!b[t]||b[t].c!=c)o.push({from:k,to:t})});
+ else tg(q,r,p).forEach(t=>{if(!b[t]||b[t].c!=c)o.push({from:k,to:t})})}return o}
+function att3(b,c){const s=new Set();G.cur=b;for(const k in b){const p=b[k];if(p.c!=c)continue;const[q,r]=pk(k);
+ if(p.t=='P')E.forEach(d=>{const a=q+d[0],e=r+d[1];if(onB(a,e)&&dd(a,e)<dd(q,r))s.add(K(a,e))});else tg(q,r,p).forEach(t=>s.add(t))}return s}
+function new3(o,sub){o=(o||BASE).slice();o.splice(o.indexOf('B'),1);if(sub!='online')do{o.sort(()=>Math.random()-.5)}while(o.some((x,i)=>i&&x==o[i-1]));
+ const ring=[];let q=-R,r=R;[[0,-1],[1,-1],[1,0],[0,1],[-1,1],[-1,0]].forEach(d=>{for(let i=0;i<R;i++){ring.push([q,r]);q+=d[0];r+=d[1]}});
+ const b={};P3.forEach((c,j)=>{for(let i=0;i<14;i++){const[a,e]=ring[14*j+i];b[K(a,e)]={t:o[i],c};const n=E.map(d=>[a+d[0],e+d[1]]).find(x=>onB(x[0],x[1])&&dd(x[0],x[1])==R-1&&!b[K(x[0],x[1])]);if(n)b[K(n[0],n[1])]={t:'P',c}}});
+ mode='3p';G={m3:1,sub,b,t:'u',pend:null,sel:null,cur:b,dead:[],l:1,back:{w:[],b:[]},last:null,mv:[]};START=JSON.parse(JSON.stringify(b));turn3()}
+function turn3(){G.mv=[];for(let i=0;i<3;i++){if(!G.dead.includes(G.t)){G.mv=gen3(G.b,G.t);if(G.mv.length)break}G.t=nx3(G.t)}
+ if(G.dead.length>=2)G.over='m';else if(!G.mv.length)G.over='d';render();if(isB3())setTimeout(botTick,450)}
+function kill3(c){if(G.dead.includes(c))return;G.dead.push(c);for(const k in G.b)if(G.b[k].c==c)delete G.b[k]}
+function play3(m){const p=G.b[m.from],cp=G.b[m.to];snd(p.t=='C'&&cp?2:cp?1:0);G.anim=NOANIM?null:{to:m.to,from:m.from};if(p.t=='C'&&cp)G.fx=m.to;
+ G.b=app(G.b,m);G.cur=G.b;for(const k in G.b)delete G.b[k].v;const x=G.b[m.to];if(x&&x.t=='P'&&dd(...pk(m.to))==0)x.t='Q';
+ P3.forEach(c=>{if(!G.dead.includes(c)&&!Object.values(G.b).some(y=>y.c==c&&y.t=='K'))kill3(c)});G.sel=null;G.t=nx3(G.t);turn3()}
+function bot3(){if(!isB3())return;const c=G.t,sk=((+$(c=='r'?'lv':'lv2').value||1500)-1)/3999,nv=6*Math.pow(1-sk,2.2)+.03,val={P:1,N:3,B:3,R:5,Q:9,C:4,K:60},en=P3.filter(x=>x!=c&&!G.dead.includes(x));
+ const mt=b=>{let s=0;for(const k in b)s+=(b[k].c==c?1:-.5)*val[b[k].t];return s},m0=mt(G.b);let best,bs=-1e9;
+ G.mv.forEach(m=>{const b2=app(G.b,m);let s=Math.random()*nv+mt(b2)-m0+.05*(R-dd(...pk(m.to)));const y=b2[m.to];
+  if(y&&y.c==c&&sk>.1&&en.some(e=>att3(b2,e).has(m.to)))s-=val[y.t]*(.3+.6*sk);if(s>bs){bs=s;best=m}});play3(best)}
+function go3(){offl();ED=null;mode='3p';if($('s3').value=='online'){setInfo('');render();return}new3(null,$('s3').value)}
+$('s3').onchange=go3;$('b4').onclick=go3;
+newGame();
+</script></body></html>
