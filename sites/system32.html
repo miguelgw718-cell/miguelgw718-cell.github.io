@@ -49,7 +49,7 @@ body.full #bar{display:flex;justify-content:center;gap:8px;padding-top:8px}
 <div class="row"><select id="sel" aria-label="Sistema" style="flex:1"></select><button id="novo">Novo</button><button id="del">Excluir</button></div>
 <div id="upr" class="row" hidden><select id="upd" aria-label="Disco de destino"></select><button id="upb">Enviar arquivo</button><input id="upf" type="file" hidden></div>
 <div id="bezel"><div id="view" tabindex="0"><canvas id="cv"></canvas><div id="html"></div></div><div id="bar"><button id="kb2">Teclado</button><button id="fsx">Sair da tela cheia</button></div></div>
-<div class="row"><button id="on" class="pri">Ligar</button><button id="off">Desligar</button><button id="kb">Teclado</button><button id="fs">Tela cheia</button><button id="hwb">Hardware editor</button><button id="docb">Documentação</button><span id="st">desligado</span><input id="kbd" type="password" autocapitalize="off" autocomplete="new-password"></div>
+<div class="row"><button id="on" class="pri">Ligar</button><button id="off">Desligar</button><button id="fatal">Forçar erro fatal</button><button id="kb">Teclado</button><button id="fs">Tela cheia</button><button id="hwb">Hardware editor</button><button id="docb">Documentação</button><span id="st">desligado</span><input id="kbd" type="password" autocapitalize="off" autocomplete="new-password"></div>
 <section id="hw" hidden style="display:none">
 <strong id="sizes"></strong>
 <div class="row"><select id="dev" aria-label="Dispositivo"></select><input id="addr" value="0" aria-label="Endereço" style="width:110px"><button id="prev">◀</button><button id="next">▶</button><button id="see">Atualizar</button></div>
@@ -474,16 +474,18 @@ ANDROID E DemoOS: só print → true. ChromeOS: nenhuma.</pre></div>
     if (this.view === "boot") return center(`<h2>${this.name}</h2><p>iniciando${".".repeat(this.ticks / 4 % 4)}</p>`);
     if (this.view === "lock") return center(`<h1 style="font-size:56px">${time}</h1>${this.lockButtons ? this.lockButtons() : this.btn("unlock()", "Desbloquear")}`);
     const list = Object.entries(this.apps).map(([id, label]) => this.btn(`open('${id}')`, label)).join("");
-    const win = this.app && `<div style="background:#1f2937;border-radius:${k.radius / 2}px;margin:${k.mobile ? 0 : 8}px;flex:1;overflow:auto;padding:8px">
-      <div style="display:flex;justify-content:space-between;align-items:center"><b>${this.apps[this.app]}</b>${this.btn("close()", "✕")}</div>${this.content()}</div>`;
+    const win = this.app && (this.windowBox?.() || `<div style="background:#1f2937;border-radius:${k.radius / 2}px;margin:${k.mobile ? 0 : 8}px;flex:1;overflow:auto;padding:8px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b>${this.apps[this.app]}</b>${this.btn("close()", "✕")}</div>${this.content()}</div>`);
     const power = this.btn("system32.reboot()", "Reiniciar") + this.btn("system32.shutdown()", "Desligar");
-    const main = `<div style="flex:1;display:flex;flex-direction:column;min-height:0;overflow:auto">${win ||
-      (this.desktop?.() ?? `<div style="display:flex;flex-wrap:wrap;align-content:flex-start;padding:8px">${list}</div>`)}</div>`;
+    const desk = () => this.desktop?.() ?? `<div style="display:flex;flex-wrap:wrap;align-content:flex-start;padding:8px">${list}</div>`;
+    const main = this.skin.win
+      ? `<div style="flex:1;position:relative;min-height:0;overflow:hidden"><div style="position:absolute;inset:0;overflow:auto;display:flex;flex-direction:column">${desk()}</div>${win || ""}</div>`
+      : `<div style="flex:1;display:flex;flex-direction:column;min-height:0;overflow:auto">${win || desk()}</div>`;
     const menu = !this.menu ? "" : this.startMenu?.(power) ?? `<div style="background:${k.bar};padding:8px">${k.mobile ? "" : list}${power}</div>`;
     if (k.mobile) return page(`<div onclick="toggle()" style="display:flex;justify-content:space-between;background:${k.bar};padding:4px 12px"><span>${time}</span><span>📶 🔋 100%</span></div>${menu}${main}
       <div style="display:flex;justify-content:space-around;background:${k.bar}">${this.btn("close()", "Voltar")}${this.btn("close()", "Início")}${this.btn("toggle()", "Menu")}</div>`);
     page(`${main}${menu}<div style="display:flex;align-items:center;justify-content:${k.center ? "center" : "flex-start"};background:${k.bar}">
-      ${this.btn("toggle()", k.start)}${this.app ? this.btn("close()", this.apps[this.app]) : ""}<span style="${k.center ? "margin-left:12px" : "margin-left:auto;padding-right:8px"}">${time}</span></div>`);
+      ${this.btn("toggle()", k.start)}${this.taskButtons?.() ?? (this.app ? this.btn("close()", this.apps[this.app]) : "")}<span style="${k.center ? "margin-left:12px" : "margin-left:auto;padding-right:8px"}">${time}</span></div>`);
   }
 
   unlock() { this.view = "home"; }
@@ -507,25 +509,51 @@ ANDROID E DemoOS: só print → true. ChromeOS: nenhuma.</pre></div>
   }
 
   syscall(name) { throw new Error("syscall desconhecida: " + name); }
-  fatal(error) { // FATAL1
+  fatal(error) { // FATAL1 (FF3)
     const msg = this.esc(String(error?.message ?? error));
     const reboot = `<button onclick="system32.reboot()" style="margin:16px 0 0;padding:10px 18px;background:#0000;color:#fff;border:1px solid #fff">Reiniciar</button>`;
     const screen = (bg, font, body) => system32.screen_html(`<div style="position:absolute;inset:0;overflow:auto;padding:6%;background:${bg};color:#fff;font-family:${font}">${body}${reboot}</div>`);
     if (this.skin.win) return screen("#0078d7", "sans-serif", `<div style="font-size:72px">:(</div>
       <p style="font-size:22px">O computador encontrou um problema e precisa ser reiniciado.</p>
       <p>Código de parada: KERNEL_MODE_EXCEPTION_NOT_HANDLED</p><p>${msg}</p>`);
-    const trace = this.esc(String(error?.stack || "").split("\n").slice(0, 6).join("\n"));
-    screen("#000", "monospace", `<pre style="white-space:pre-wrap;font-size:15px">Kernel panic - not syncing: ${msg}
-CPU: 0 PID: 0 Comm: ${this.esc(this.name)}
-Call Trace:
-${trace}
----[ end Kernel panic - not syncing: ${msg} ]---</pre>`);
+    const nix = this.skin.distro === "nixos";
+    const info = (f, d) => { try { return f(); } catch { return d; } };
+    const up = this.boot ? (Date.now() - this.boot) / 1000 : 0;
+    let n = 0;
+    const L = t => `[${(up + n++ * 0.000137).toFixed(6).padStart(12)}] ${t}`;
+    const hex = () => Array.from({ length: 16 }, () => (Math.random() * 16 | 0).toString(16)).join("");
+    const ver = nix ? "6.6.63 #1-NixOS SMP PREEMPT_DYNAMIC" : "6.8.0-49-generic #49-Ubuntu SMP PREEMPT_DYNAMIC";
+    const size = info(() => system32.screen_size(), { width: 0, height: 0 });
+    const procs = info(() => system32.ps_programs(), []);
+    const stack = String(error?.stack || "sem pilha").split("\n").slice(0, 8);
+    const log = [
+      L(`Kernel panic - not syncing: ${String(error?.message ?? error)}`),
+      L(`CPU: 0 PID: 1 Comm: ${nix ? "systemd (nixos)" : "systemd"} Tainted: G      D  ${ver}`),
+      L(`Hardware name: system32 Virtual Machine/S32, BIOS 1.0`),
+      L(`Distro: ${nix ? "NixOS 24.11 (Vicuna)" : "Ubuntu 24.04 LTS (Noble Numbat)"}`),
+      L(`Uptime: ${up.toFixed(1)} s | Usuário: ${this.user || "root"}`),
+      L(`Memória: ${info(() => system32.ram.size() / 1024, "?")} KB | Disco: ${info(() => system32.disk.storage_size() / 1024, "?")} KB | Tela: ${size.width}x${size.height}`),
+      L(`RIP: 0010:panic+0x${hex().slice(0, 3)}/0x3a0`),
+      L(`RSP: 0018:ffff${hex().slice(0, 12)} EFLAGS: 00000246`),
+      L(`RAX: ${hex()} RBX: ${hex()}`),
+      L(`RCX: ${hex()} RDX: ${hex()}`),
+      L(`RSI: ${hex()} RDI: ${hex()}`),
+      L(`CR2: ${hex()} CR3: ${hex()}`),
+      L("Call Trace:"), L(" <TASK>"), ...stack.map(t => L("  " + t.trim())), L(" </TASK>"),
+      L(`Modules linked in: s32fs virtio_gpu virtio_blk input_leds ${nix ? "nix_overlay" : "snap squashfs apparmor"}`),
+      L(`Processos em execução: ${procs.length}`),
+      ...procs.slice(0, 8).map(p => L(`  pid ${p[0] ?? "-"} ${p[3]?.nome ?? "?"} (${p[1] / 1000 | 0}s)`)),
+      L(nix ? "Dica: reinicie e escolha a geração anterior (nixos-rebuild --rollback)" : "Dica: reinicie e escolha 'Advanced options for Ubuntu' no GRUB"),
+      L(`Kernel Offset: 0x${hex().slice(0, 8)} from 0xffffffff81000000`),
+      L(`---[ end Kernel panic - not syncing ]---`)
+    ].join("\n");
+    system32.screen_html(`<div style="position:absolute;inset:0;overflow:auto;padding:10px;background:#000;color:#ddd;font-family:monospace"><button onclick="system32.reboot()" style="margin:0 0 8px;padding:8px 14px;background:#000;color:#fff;border:1px solid #fff">Reiniciar</button><pre style="margin:0;white-space:pre-wrap;font-size:11px">${this.esc(log)}</pre></div>`);
   }
 }
 </script>
 
 <script type="text/plain" id="fsKernel">
-// arquivos, loja de apps e registro (PS1) (PS2)
+// arquivos, loja de apps e registro (PS1) (PS2) (REG3)
 class Kernel extends Base {
   accept_upload = true;
   catalog = {
@@ -745,8 +773,7 @@ class Kernel extends Base {
     }
     if (this.app === "loja") return Object.keys(this.catalog).map(id =>
       `<div>${id} ${this.apps["x:" + id] ? b(`uninstall('${id}')`, "Desinstalar") : b(`install('${id}')`, "Instalar")}</div>`).join("") + this.status;
-    if (this.app === "reg") return Object.entries(this.reg()).map(([k, v], i) =>
-      `<div style="font-size:12px">${this.esc(this.show(k))} ${b(`regEdit(${i})`, this.esc(v))}</div>`).join("") + "<p>Novas chaves: no cmd, reg add CHAVE VALOR</p>";
+    if (this.app === "reg") return this.regView();
     if (this.app && this.app.startsWith("x:")) return `${b("runApp()", "Executar")}<h3>${this.esc(this.out)}</h3>`;
     return super.content();
   }
@@ -858,6 +885,51 @@ class Kernel extends Base {
     for (const x in fs) if (x === k || (k.endsWith("/") && x.startsWith(k))) delete fs[x];
     this.store(this.drive, fs); this.refresh();
   }
+  regKey(k) {
+    const p = String(k ?? "").split("\\").join("/").split("/");
+    const h = { HKEY_CLASSES_ROOT: "HKCR", HKEY_CURRENT_USER: "HKCU", HKEY_LOCAL_MACHINE: "HKLM", HKEY_USERS: "HKU", HKEY_CURRENT_CONFIG: "HKCC" };
+    p[0] = h[p[0].toUpperCase()] || p[0];
+    return p.join("/");
+  }
+  regView() {
+    const hives = { HKCR: "HKEY_CLASSES_ROOT", HKCU: "HKEY_CURRENT_USER", HKLM: "HKEY_LOCAL_MACHINE", HKU: "HKEY_USERS", HKCC: "HKEY_CURRENT_CONFIG" };
+    const all = Object.entries(this.reg()), tree = {};
+    for (const h in hives) tree[h] = {};
+    for (const [k] of all) { let n = tree; for (const part of k.split("/").slice(0, -1)) n = n[part] ??= {}; }
+    this.regOpen ??= new Set(); this.regSel ??= "";
+    this.regNodes = [];
+    const row = (path, name, node, depth) => {
+      const i = this.regNodes.push(path) - 1, open = this.regOpen.has(path), kids = Object.keys(node).sort();
+      const flat = "border:0;background:none;color:inherit;padding:4px 2px;margin:0;border-radius:0;font-size:12px";
+      return `<div style="white-space:nowrap;padding-left:${depth * 12}px;${this.regSel === path ? "background:#0078d7;color:#fff" : ""}">`
+        + this.btn(`regToggle(${i})`, kids.length ? (open ? "⌄" : "›") : "&nbsp;", flat + ";width:16px")
+        + this.btn(`regPick(${i})`, "📁 " + this.esc(name), flat) + "</div>"
+        + (open ? kids.map(c => row(path + "/" + c, c, node[c], depth + 1)).join("") : "");
+    };
+    const left = Object.keys(hives).map(h => row(h, hives[h], tree[h], 0)).join("");
+    const sel = this.regSel, cell = "padding:3px 6px;text-align:left;border-bottom:1px solid #8884";
+    const tr = (n, t, d) => `<tr><td style="${cell}">${n}</td><td style="${cell}">${t}</td><td style="${cell}">${d}</td></tr>`;
+    const vals = all.map(([k, v], i) => [k, String(v), i]).filter(([k]) => sel && !k.endsWith("/") && k.slice(0, k.lastIndexOf("/")) === sel);
+    let rows = vals.some(([k]) => k.endsWith("/(Padrão)")) || !sel ? "" : tr("ab (Padrão)", "REG_SZ", "(valor não definido)");
+    for (const [k, v, i] of vals) {
+      const num = /^\d{1,9}$/.test(v);
+      rows += tr((num ? "🔢 " : "ab ") + this.esc(k.slice(sel.length + 1)), num ? "REG_DWORD" : "REG_SZ",
+        this.btn(`regEdit(${i})`, num ? "0x" + (+v).toString(16).padStart(8, "0") + " (" + v + ")" : this.esc(v) || "&nbsp;", "margin:0;padding:3px 6px") + this.btn(`regDel(${i})`, "✕", "padding:3px 6px"));
+    }
+    const full = sel.split("/").map(p => hives[p] || p).join("\\");
+    return `<div style="font-size:12px"><div style="border:1px solid #8886;padding:4px">Computador${sel ? "\\" + this.esc(full) : ""}</div>
+      ${sel ? this.btn("regNew(0)", "Novo valor") + this.btn("regNew(1)", "Nova chave") : ""} ${this.status}
+      <div style="display:flex;gap:6px;align-items:flex-start"><div style="width:45%;max-height:300px;overflow:auto;border-right:1px solid #8886">${left}</div>
+      <div style="flex:1;overflow:auto;max-height:300px"><table style="border-collapse:collapse;width:100%">${tr("Nome", "Tipo", "Dados")}${rows}</table></div></div></div>`;
+  }
+  regToggle(i) { const p = this.regNodes[i]; if (!this.regOpen.delete(p)) this.regOpen.add(p); }
+  regPick(i) { this.regSel = this.regNodes[i]; this.regOpen.add(this.regSel); this.status = ""; }
+  regNew(key) { this.edit = { k: key ? "nome da nova chave" : "nome do novo valor", v: "", reg: true, novo: key ? "chave" : "valor", base: this.regSel }; }
+  regDel(i) {
+    const r = this.reg(); delete r[Object.keys(r)[i]];
+    const fs = this.load(0); fs[this.regFile] = JSON.stringify(r);
+    if (this.store(0, fs)) { this.status = "excluído"; this.refresh(); }
+  }
   regEdit(i) { const [k, v] = Object.entries(this.reg())[i]; this.edit = { k, v, reg: true }; }
   renameDisk() {
     const id = "disk" + this.drive;
@@ -880,6 +952,14 @@ class Kernel extends Base {
     if (this.edit.disk) {
       system32.rename_disk(this.edit.k, this.edit.v.replace(/\n/g, ""));
       this.edit = null;
+      return;
+    }
+    if (this.edit.novo) {
+      const { novo, base } = this.edit, name = this.edit.v.replace(/[\n\/\\]/g, "").trim(), k = base + "/" + name;
+      if (!name) { this.status = "digite um nome"; return; }
+      if (novo === "valor") { this.edit = { k, v: this.reg()[k] ?? "", reg: true }; this.status = "agora digite os dados"; return; }
+      const root = this.load(0); root[this.regFile] = JSON.stringify({ ...this.reg(), [k + "/"]: "" });
+      if (this.store(0, root)) { this.edit = null; this.regOpen.add(base); this.refresh(); }
       return;
     }
     const e = this.edit, drive = e.reg ? 0 : this.drive, fs = this.load(drive);
@@ -936,10 +1016,10 @@ class Kernel extends Base {
     if (win) {
       if (name === "MESSAGE_BOX") return print("[ " + a + " ]");
       if (name === "GET_TICK_COUNT") return Date.now() - this.boot;
-      if (name === "REG_READ") return this.reg()[path] ?? this.reg()[a] ?? null;
+      if (name === "REG_READ") return this.reg()[this.regKey(a)] ?? null;
       if (name === "REG_WRITE" || name === "REG_DELETE") {
         const r = this.reg();
-        if (name === "REG_WRITE") r[a] = b; else delete r[a];
+        if (name === "REG_WRITE") r[this.regKey(a)] = b; else delete r[this.regKey(a)];
         fs[this.regFile] = JSON.stringify(r); return put();
       }
     } else {
@@ -1001,7 +1081,7 @@ class Kernel extends Base {
     }
     if (c === "reg" && win) {
       const [op, key, ...v] = args;
-      if (op === "query") return Object.entries(this.reg()).filter(([x]) => x.startsWith(key || "")).map(([x, y]) => x + " = " + y).join("\n");
+      if (op === "query") return Object.entries(this.reg()).filter(([x]) => !x.endsWith("/") && x.startsWith(this.regKey(key))).map(([x, y]) => x + " = " + y).join("\n");
       if (op === "add" && key) { this.syscall("REG_WRITE", [key, v.join(" ")]); Object.assign(fs, this.load(0)); return "ok"; }
       if (op === "delete" && key) { this.syscall("REG_DELETE", [key]); return "ok"; }
       return "reg query|add|delete CHAVE [VALOR]";
@@ -1136,7 +1216,72 @@ for (let i = 1; ; i++) {
       svc("disco", loop(`  const itens = await syscall("find_files", "");\n  await syscall("service_log", itens.length + " itens na raiz");`, 5000));
       svc("eventlog", loop(`  const antes = await syscall("read_file", "Windows/system.log") || "";\n  const linhas = [...antes.split("\\n").filter(Boolean), new Date().toLocaleString("pt-BR") + " sistema ativo"].slice(-20);\n  await syscall("write_file", "Windows/system.log", linhas.join("\\n"));\n  await syscall("service_log", linhas.length + " eventos");`, 10000));
       svc("update", `for (let p = 0; p <= 100; p += 10) {\n  await syscall("service_log", "baixando " + p + "%");\n  await new Promise(r => setTimeout(r, 800));\n}\nawait syscall("service_log", "atualizado");\nawait new Promise(() => {});`);
-      fs[this.regFile] = JSON.stringify({ "HKLM/System/MemoriaServicos": "20", "HKLM/Services/monitor": "auto", "HKLM/Services/relogio": "auto", "HKLM/Services/disco": "auto", "HKLM/Services/eventlog": "auto", "HKLM/Services/update": "off", ...this.reg() });
+      // buffer na RAM: cresce conforme os dados
+      const ram = kb => `let p = null, tam = 0;
+async function guardar(txt) {
+  const n = Math.max(${kb} * 1024, new TextEncoder().encode(txt).length + 1);
+  if (n > tam) {
+    if (p !== null) await syscall("free", p);
+    p = await syscall("alloc", n); tam = p === null ? 0 : n;
+    if (p === null) { await syscall("service_log", "sem memória"); return false; }
+  }
+  const b = new Uint8Array(tam); b.set(new TextEncoder().encode(txt));
+  await syscall("ram_write", p, b); return true;
+}
+async function arquivos(d = "") {
+  const r = [];
+  for (const n of await syscall("find_files", d)) {
+    if (n.endsWith("/")) r.push(...await arquivos(d + n)); else r.push(d + n);
+  }
+  return r;
+}
+`;
+      svc("busca", ram(128) + loop(`  let indice = "", n = 0;
+  for (const f of await arquivos()) {
+    if (f.startsWith("Windows/")) continue;
+    const t = String(await syscall("read_file", f) || "");
+    indice += f + "\\t" + (t.startsWith("data:") ? "" : t.slice(0, 500).replace(/\\s+/g, " ").toLowerCase()) + "\\n"; n++;
+  }
+  if (await guardar(indice)) await syscall("service_log", n + " arquivos indexados");`, 5000));
+      svc("defender", ram(96) + `const vistos = new Set();\n` + loop(`  let rel = "", n = 0;
+  for (const f of await arquivos()) {
+    if (f.startsWith("Windows/")) continue;
+    const t = String(await syscall("read_file", f) || ""); n++;
+    if (!/kill_program|jailbreak|shutdown|delete_file|format/i.test(t)) continue;
+    rel += f + "\\n";
+    if (!vistos.has(f)) { vistos.add(f); syscall("message_box", "Código suspeito em " + f, "Windows Defender"); }
+  }
+  await syscall("write_file", "Windows/defender.log", rel);
+  if (await guardar(rel)) await syscall("service_log", n + " verificados, " + rel.split("\\n").filter(Boolean).length + " suspeitos");`, 8000));
+      svc("backup", ram(256) + loop(`  let copia = {};
+  try { copia = JSON.parse(await syscall("read_file", "Windows/backup.dat") || "{}"); } catch {}
+  for (const f of await arquivos()) {
+    if (f.startsWith("Windows/") || f.startsWith("Temp/") || f.endsWith(".tmp")) continue;
+    const t = await syscall("read_file", f);
+    if (t !== null && t.length < 20000) copia[f] = t;
+  }
+  const j = JSON.stringify(copia);
+  if (await guardar(j)) {
+    await syscall("write_file", "Windows/backup.dat", j);
+    await syscall("service_log", Object.keys(copia).length + " arquivos salvos");
+  }`, 15000));
+      svc("limpeza", ram(16) + `let total = 0;\n` + loop(`  for (const f of await arquivos()) if (f.startsWith("Temp/") || f.endsWith(".tmp")) { if (await syscall("delete_file", f)) total++; }
+  if (await guardar(String(total))) await syscall("service_log", total + " temporários apagados");`, 10000));
+      svc("agendador", ram(8) + `const feitos = new Set();\n` + loop(`  const txt = await syscall("read_file", "tarefas.txt") || "";
+  await guardar(txt);
+  const d = new Date(), hora = d.toTimeString().slice(0, 5);
+  for (const l of txt.split("\\n")) {
+    const chave = d.toDateString() + l;
+    if (l.startsWith(hora + " ") && !feitos.has(chave)) { feitos.add(chave); syscall("message_box", l.slice(6), "Agendador de Tarefas"); }
+  }
+  await syscall("service_log", "aguardando, " + hora);`, 5000));
+      fs["Temp/"] ??= "";
+      fs["tarefas.txt"] ??= "# uma tarefa por linha: HH:MM mensagem\n";
+      const novos = {
+        "HKLM/Services/busca": "auto", "HKLM/Services/defender": "auto", "HKLM/Services/backup": "auto", "HKLM/Services/limpeza": "auto", "HKLM/Services/agendador": "auto",
+        "HKLM/Software/Microsoft/Windows NT/CurrentVersion/ProductName": "Windows 10 Pro", "HKLM/Software/Microsoft/Windows NT/CurrentVersion/CurrentBuild": "19045",
+        "HKCU/Environment/TEMP": "C:\\Temp", "HKCR/.txt/(Padrão)": "txtfile", "HKU/.DEFAULT/Environment/TEMP": "C:\\Temp", "HKCC/System/CurrentControlSet/Video/Resolucao": "auto" };
+      fs[this.regFile] = JSON.stringify({ "HKLM/System/MemoriaServicos": "20", "HKLM/Services/monitor": "auto", "HKLM/Services/relogio": "auto", "HKLM/Services/disco": "auto", "HKLM/Services/eventlog": "auto", "HKLM/Services/update": "off", ...novos, ...this.reg() });
     } else {
       fs["etc/passwd"] ??= "root:0:0\nuser:1000:1000";
       for (const n of ["libc", "libgtk"]) fs[this.libDir + n + this.ext] ??= this.repo()[n];
@@ -1210,7 +1355,7 @@ for (let i = 1; ; i++) {
   images() { return super.images().filter(x => this.can(x.disk, x.k, "r")); }
   lockButtons() { return Object.keys(this.users()).map(n => this.btn(`login('${n}')`, "👤 " + n)).join(""); }
   login(n) { if (this.users()[n]) { this.user = n; this.unlock(); } }
-  logoff() { for (const w in this.wins) this.closeWin(w); this.app = null; this.menu = false; this.view = "lock"; this.organize = false; this.moving = null; }
+  logoff() { for (const w in this.wins) this.closeWin(w); this.app = null; this.menu = false; this.view = "lock"; this.organize = false; this.moving = null; this.tasks = []; this.saved = {}; this.edit = null; }
 
   // ---------- acesso ----------
   accessView(k) {
@@ -1396,12 +1541,12 @@ for (let i = 1; ; i++) {
       if (i === 30) { this.popup("A área de trabalho está cheia.", "Aviso", null, 0, "warning"); return; }
       c[i] = item; this.saveCells(c);
     }
-    this.close(); this.organize = true; this.moving = Number(i);
+    this.minimize(); this.organize = true; this.moving = Number(i);
   }
   pinApp(n) { this.pin(["a", Object.keys(this.apps)[n]]); }
   pinSel() { this.pin(["f", this.drive, this.sel]); }
   unpin() { const c = this.cells(); delete c[this.moving]; this.moving = null; this.saveCells(c); }
-  organizeDesk() { this.close(); this.organize = true; this.moving = null; }
+  organizeDesk() { this.minimize(); this.organize = true; this.moving = null; }
   doneDesk() { this.organize = false; this.moving = null; }
   startMenu(power) {
     if (!this.skin.win) return null;
@@ -1417,8 +1562,53 @@ for (let i = 1; ; i++) {
     delete this.wins[w]; delete this.apps["win:" + w];
     if (this.app === "win:" + w) this.app = null;
   }
-  close() { if (this.app?.startsWith("win:")) this.closeWin(this.app.slice(4)); super.close(); }
+  close() {
+    this.tasks = (this.tasks || []).filter(x => x !== this.app);
+    if (this.saved) delete this.saved[this.app];
+    if (this.app?.startsWith("win:")) this.closeWin(this.app.slice(4));
+    this.edit = null; super.close();
+  }
+  stash() {
+    if (!this.skin.win || !this.app) return;
+    (this.saved ??= {})[this.app] = { edit: this.edit && { ...this.edit, ram: false }, sel: this.sel };
+  }
+  open(id) {
+    this.stash();
+    const old = this.saved?.[id];
+    super.open(id);
+    if (!old) return;
+    this.sel = old.sel;
+    if (old.edit) { this.edit = { ...old.edit }; if (!this.loadEdit()) this.edit = null; }
+  }
+  minimize() { this.stash(); this.app = null; this.edit = null; this.menu = false; }
+  geometry() { return (this.geo ??= {})[this.app] ??= { x: 5, y: 4, w: 90, h: 90, max: false }; }
+  maximize() { const g = this.geometry(); g.max = !g.max; }
+  winRect(x, y, w, h) {
+    if (!this.app || ![x, y, w, h].every(Number.isFinite)) return;
+    Object.assign(this.geometry(), { x, y, w, h });
+  }
+  windowBox() {
+    if (!this.skin.win) return "";
+    const g = this.geometry(), r = g.max ? { x: 0, y: 0, w: 100, h: 100 } : g;
+    const b = (a, t, bg = "transparent") => this.btn(a, t, `margin:0;padding:4px 12px;border-radius:0;border:0;background:${bg}`);
+    return `<div data-win="box" style="position:absolute;left:${r.x}%;top:${r.y}%;width:${r.w}%;height:${r.h}%;box-sizing:border-box;display:flex;flex-direction:column;background:#1f2937;border:1px solid #0078d7">
+      <div ${g.max ? "" : 'data-win="move"'} style="display:flex;align-items:center;justify-content:space-between;background:#111827;cursor:move;user-select:none">
+      <b style="padding-left:8px;overflow:hidden;white-space:nowrap;flex:1">${this.apps[this.app]}</b><span style="white-space:nowrap">${b("minimize()", "—")}${b("maximize()", g.max ? "❐" : "□")}${b("close()", "✕", "#c42b1c")}</span></div>
+      <div style="flex:1;min-height:0;overflow:auto;padding:8px">${this.content()}</div>
+      ${g.max ? "" : '<div data-win="size" style="position:absolute;right:0;bottom:0;width:22px;height:22px;text-align:right;cursor:nwse-resize">◢</div>'}</div>`;
+  }
+  task(i) {
+    const id = this.tasks[i];
+    if (this.app === id) this.minimize(); else this.open(id);
+  }
+  taskButtons() {
+    if (!this.skin.win) return null;
+    this.tasks = (this.tasks || []).filter(x => this.apps[x]);
+    if (this.app && this.apps[this.app] && !this.tasks.includes(this.app)) this.tasks.push(this.app);
+    return this.tasks.map((id, i) => this.btn(`task(${i})`, this.apps[id].split(" ")[0], id === this.app ? "border-bottom:3px solid #4cc2ff" : "")).join("");
+  }
   content() {
+    if (this.app === "servicos") return this.svcNames().map((n, i) => `<div style="font-size:12px;border-bottom:1px solid #8884">⚙️ <b>${this.esc(n)}</b>: ${this.esc(this.svc[n]?.msg || "parado")} | RAM ${this.svc[n] ? this.ramKB(this.svc[n].id) : 0} KB ${this.btn(`svcToggle(${i})`, this.svc[n] ? "Parar" : "Iniciar", "padding:4px 8px")}</div>`).join("") + this.status;
     if (this.app === "tarefas") return this.taskList().map(x => `<div>${this.esc(x.text)} ${x.id === undefined ? "" : this.btn(`killTask(${x.id})`, "Finalizar")}</div>`).join("") || "<p>Nenhum programa em execução.</p>";
     if (this.app?.startsWith("win:")) return this.wins[this.app.slice(4)]?.html || "";
     if (this.app === "sobre") return super.content() + `<p>Usuário: ${this.esc(this.user)}</p>${this.btn("logoff()", "Trocar usuário")}`;
@@ -1454,10 +1644,21 @@ for (let i = 1; ; i++) {
     if (!this.isAdmin() && !own) return this.deny();
     return system32.kill_program(id);
   }
-  taskList() {
-    return system32.ps_programs().map(([id, t, jb, p]) => ({ id, jb, text: `${p.nome ?? "?"}${this.svc[p.nome]?.id === id ? " (" + this.svc[p.nome].msg + ")" : ""} | id ${id ?? "-"} | ${t / 1000 | 0}s | jailbreak: ${jb ? "sim" : "não"} | ` + (this.skin.win ? p["permissão"] : `uid ${p.uid} gid ${p.gid}`) }));
+  svcNames() { return Object.keys(this.load(0)).filter(f => f.startsWith("Windows/Services/")).map(f => f.slice(17, -3)).sort(); }
+  svcToggle(i) {
+    if (!this.isAdmin()) return this.deny();
+    const n = this.svcNames()[i];
+    if (this.svc[n]) this.stopService(n); else if (!this.startService(n)) this.status = "falhou";
   }
-  refresh() { super.refresh(); if (this.skin.win) this.apps.tarefas = "📊 Gerenciador de Tarefas"; }
+  ramKB(id) { return Math.ceil(this.blocks.filter(b => b.id === id || b.id === "prog:" + id).reduce((t, b) => t + b.n, 0) / 1024); }
+  svcData(n) {
+    const b = this.svc[n] && this.blocks.find(x => x.id === this.svc[n].id);
+    return b ? new TextDecoder().decode(system32.ram.read(b.a, b.n)).split("\0")[0] : null;
+  }
+  taskList() {
+    return system32.ps_programs().map(([id, t, jb, p]) => ({ id, jb, text: `${p.nome ?? "?"}${this.svc[p.nome]?.id === id ? " (" + this.svc[p.nome].msg + ")" : ""} | id ${id ?? "-"} | ${t / 1000 | 0}s | RAM ${this.ramKB(id)} KB | jailbreak: ${jb ? "sim" : "não"} | ` + (this.skin.win ? p["permissão"] : `uid ${p.uid} gid ${p.gid}`) }));
+  }
+  refresh() { super.refresh(); if (this.skin.win) this.apps.tarefas = "📊 Gerenciador de Tarefas"; this.apps.servicos = "⚙️ Serviços"; }
   run(code, args = [], nome = "app") {
     this.out = "";
     const id = ++this.nid;
@@ -1613,6 +1814,21 @@ for (let i = 1; ; i++) {
         if (!users[u] || (y !== "/grant" && y !== "/deny")) return "icacls ARQ /grant USER:rw | /deny USER";
         perm[file] = { ...e, acl: { ...e.acl, [u]: y === "/deny" ? "" : rights } };
         fs.__perm = JSON.stringify(perm); this.asSystem(() => this.store(this.drive, fs)); return "ok";
+      }
+      if (c === "procurar") {
+        const idx = this.svcData("busca");
+        if (idx === null) return "o serviço busca está parado";
+        const t = args.join(" ").toLowerCase();
+        return idx.split("\n").filter(l => l && l.toLowerCase().includes(t)).map(l => l.split("\t")[0]).join("\n") || "nada encontrado";
+      }
+      if (c === "restaurar") {
+        const root = this.load(0), copia = JSON.parse(root["Windows/backup.dat"] || "{}"), f = args.join(" ");
+        if (!f) return Object.keys(copia).join("\n") || "backup vazio";
+        if (copia[f] === undefined) return "não está no backup";
+        root[f] = copia[f];
+        if (!this.store(0, root)) return "falhou";
+        if (!this.drive) fs[f] = copia[f];
+        return "restaurado: " + f;
       }
       if (c === "sc") {
         if (x === "start" || x === "stop") return !this.isAdmin() ? (this.deny(), "") : (x === "start" ? this.startService(y) : this.stopService(y)) ? "ok" : "falhou";
@@ -1939,6 +2155,7 @@ function sandbox() {
         post({ ...res, v });
       } catch (e) { post({ ...res, err: fmt(e) }); }
     }
+    else if (m.t === 'fatal') fail(new Error('erro fatal forçado pelo usuário'));
     else if (m.t === 'click' && !dead) {
       if (m.fn === 'system32.reboot') api.reboot();
       else if (m.fn === 'system32.shutdown') api.shutdown();
@@ -2054,11 +2271,32 @@ function clean(src, dst) {
         try { args = JSON.parse('[' + m[2].replace(/'/g, '"') + ']'); } catch { return log('onclick: argumentos inválidos'); }
         kernel?.postMessage({ t: 'click', fn: m[1].replace(/^(kernel|this)\./, ''), args });
       };
+      if (n.hasAttribute('data-win')) el.setAttribute('data-win', n.getAttribute('data-win'));
       clean(n, el); dst.append(el);
     }
   }
 }
 let down = false, later;
+// janelas: a página move o elemento ao vivo e informa o kernel ao soltar
+$('view').addEventListener('pointerdown', e => {
+  const h = e.target.closest('[data-win="move"],[data-win="size"]');
+  if (!h || e.target.closest('button')) return;
+  const box = h.closest('[data-win="box"]'), a = box.parentElement.getBoundingClientRect(), r = box.getBoundingClientRect();
+  const size = h.dataset.win === 'size', clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+  let x = (r.left - a.left) / a.width * 100, y = (r.top - a.top) / a.height * 100, w = r.width / a.width * 100, ht = r.height / a.height * 100;
+  const x0 = x, y0 = y, w0 = w, h0 = ht;
+  const move = m => {
+    const dx = (m.clientX - e.clientX) / a.width * 100, dy = (m.clientY - e.clientY) / a.height * 100;
+    if (size) { w = clamp(w0 + dx, 30, 100 - x0); ht = clamp(h0 + dy, 25, 100 - y0); }
+    else { x = clamp(x0 + dx, 20 - w0, 80); y = clamp(y0 + dy, 0, 88); }
+    Object.assign(box.style, { left: x + '%', top: y + '%', width: w + '%', height: ht + '%' });
+  };
+  const end = () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
+    kernel?.postMessage({ t: 'click', fn: 'winRect', args: [x, y, w, ht].map(v => Math.round(v * 10) / 10) });
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+});
 $('view').addEventListener('pointerdown', () => { down = true; });
 for (const type of ['pointerup', 'pointercancel'])
   addEventListener(type, () => setTimeout(() => { down = false; if (later && kernel) render(later); later = null; }, 50));
@@ -2351,6 +2589,7 @@ $('dock').onclick = () => docTab(false);
 $('docp').onclick = () => docTab(true);
 $('on').onclick = start;
 $('off').onclick = () => stop();
+$('fatal').onclick = () => kernel ? kernel.postMessage({ t: 'fatal' }) : log('ligue o sistema primeiro');
 
 // sistemas de exemplo: o mesmo kernel base com aparências diferentes
 const OS = $('osKernel').textContent;
@@ -2376,8 +2615,8 @@ try {
 // exemplos salvos com kernel sem upload são atualizados sozinhos (o código antigo fica em s32bak<id>)
 for (const sys of list) {
   const sample = SAMPLES.find(([name]) => name === sys.name);
-  if (!sample || sys.code.includes('// FATAL1') && (!sample[1].fs || sys.code.includes('(PS2)'))) continue;
-  try { localStorage.setItem('s32bak8' + sys.id, sys.code); } catch {}
+  if (!sample || sys.code.includes('(FF3)') && (!sample[1].fs || sys.code.includes('(PS2)')) && (!sample[1].win || sys.code.includes('(REG3)'))) continue;
+  try { localStorage.setItem('s32bak12' + sys.id, sys.code); } catch {}
   sys.code = sampleCode(...sample);
   if (sample[1].fs) sys.disk = Math.max(sys.disk, 4194304);
   if (big(sample[1]) && sys.w === 640 && sys.h === 420) { sys.w = 960; sys.h = 600; }
