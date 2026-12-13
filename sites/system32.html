@@ -1,0 +1,2389 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>system32</title>
+<meta name="claude:search" content="system32 é um simulador de computadores no navegador. Cada sistema tem RAM, tela, disco limitado e um kernel.js editável que executa programas e atende syscalls. Parece uma bancada com um monitor, controles de energia e editor de código.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#dce1e8;--panel:#f4f6f9;--ink:#1b2333;--line:#aab4c3;--key:#2b4acb;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#151a24;--panel:#1f2635;--ink:#e3e8f2;--line:#3b465c;--key:#6c87ff;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#151a24;--panel:#1f2635;--ink:#e3e8f2;--line:#3b465c;--key:#6c87ff;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px 'IBM Plex Sans',sans-serif}
+main{max-width:720px;margin:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+h1{margin:0;font-size:28px}
+.row[hidden]{display:none}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select,input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:7px 10px}
+button{cursor:pointer;border-bottom-width:3px}
+.pri{background:var(--key);border-color:var(--key);color:#fff}
+#bezel{background:#3a4150;padding:12px;border-radius:12px 12px 4px 4px}
+#view{position:relative;background:#000;color:#eee;overflow:hidden;contain:paint;margin:auto;width:min(100%,calc(80vh * var(--ar,2)));touch-action:none}
+#view canvas,#html{position:absolute;inset:0;width:100%;height:100%}
+#view canvas{image-rendering:pixelated}
+#html{overflow:auto;padding:10px}
+#html button{color:#fff;background:#27304a;border-color:#69759a;margin:3px}
+label{display:flex;flex-direction:column;font-size:13px;gap:3px;flex:1;min-width:90px}
+input{width:100%}
+textarea,pre{font:12px/1.5 'IBM Plex Mono',monospace}
+textarea{width:100%;height:340px;white-space:pre;tab-size:2}
+pre{margin:0;max-height:120px;overflow:auto;background:var(--panel);padding:8px;white-space:pre-wrap}
+#kbd{width:1px;height:1px;opacity:0;position:absolute;left:-99px}
+#bar{display:none}
+body.full #bezel{position:fixed;inset:0;z-index:5;border-radius:0;background:#000;display:flex;flex-direction:column;justify-content:center;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+body.full #view{width:min(100vw,calc((100vh - 110px)*var(--ar)));flex:none}
+body.full #bar{display:flex;justify-content:center;gap:8px;padding-top:8px}
+#ask{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;background:#0009;padding:16px}
+#ask[hidden]{display:none}
+#doc{position:fixed;inset:0;z-index:8;background:var(--bg);display:flex;flex-direction:column;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 12px) 12px 12px}
+#doc[hidden],#doc pre[hidden]{display:none}
+#doc pre{flex:1;max-height:none;margin:0}
+#ask>div{background:var(--panel);padding:16px;border-radius:8px;max-width:340px}
+</style>
+</head>
+<body>
+<main>
+<h1>system32 <small style="font-size:14px">v13</small></h1>
+<div class="row"><select id="sel" aria-label="Sistema" style="flex:1"></select><button id="novo">Novo</button><button id="del">Excluir</button></div>
+<div id="upr" class="row" hidden><select id="upd" aria-label="Disco de destino"></select><button id="upb">Enviar arquivo</button><input id="upf" type="file" hidden></div>
+<div id="bezel"><div id="view" tabindex="0"><canvas id="cv"></canvas><div id="html"></div></div><div id="bar"><button id="kb2">Teclado</button><button id="fsx">Sair da tela cheia</button></div></div>
+<div class="row"><button id="on" class="pri">Ligar</button><button id="off">Desligar</button><button id="kb">Teclado</button><button id="fs">Tela cheia</button><button id="hwb">Hardware editor</button><button id="docb">Documentação</button><span id="st">desligado</span><input id="kbd" type="password" autocapitalize="off" autocomplete="new-password"></div>
+<section id="hw" hidden style="display:none">
+<strong id="sizes"></strong>
+<div class="row"><select id="dev" aria-label="Dispositivo"></select><input id="addr" value="0" aria-label="Endereço" style="width:110px"><button id="prev">◀</button><button id="next">▶</button><button id="see">Atualizar</button></div>
+<pre id="dump" style="max-height:none;white-space:pre"></pre>
+<div class="row"><select id="fmt" aria-label="Formato"><option value="hex">Hex</option><option value="txt">Texto</option></select><input id="data" aria-label="Dados" placeholder="ex.: 48 65 6C" style="flex:1;width:120px"><button id="put" class="pri">Gravar</button></div>
+<div class="row"><button id="imp">Importar .img</button><button id="exp">Baixar .img</button><input id="nsize" value="64 KB" aria-label="Tamanho do novo disco" style="width:90px"><button id="add">Criar disco vazio</button><button id="rm">Excluir disco</button><input id="img" type="file" hidden></div>
+</section>
+<pre id="log" aria-label="Log"></pre>
+<div class="row">
+<label>Nome<input id="nm"></label>
+<label>RAM (bytes)<input id="ram" type="number" min="1"></label>
+<label>Disco (bytes)<input id="disk" type="number" min="1"></label>
+<label>Largura<input id="w" type="number" min="1" max="4000"></label>
+<label>Altura<input id="h" type="number" min="1" max="4000"></label>
+<label>Jailbreak<select id="jbk"><option value="">off</option><option value="1">on</option></select></label>
+</div>
+<label>kernel.js<textarea id="code" spellcheck="false"></textarea></label>
+<div class="row"><button id="save" class="pri">Salvar e reiniciar</button><button id="load">Carregar kernel de arquivo</button><button id="demo">Restaurar kernel de exemplo</button><input id="file" type="file" hidden></div>
+</main>
+<div id="doc" hidden role="dialog" aria-label="Documentação"><div class="row"><button id="dock" class="pri">Kernel</button><button id="docp">Programas</button><button id="docx">Fechar</button></div><pre id="doctk">CLASSE Kernel (obrigatório)
+init()  roda no boot. Retorno: ignorado; se for Promise, os frames esperam
+frame()  chamado em loop. Retorno: ignorado (Promise rejeitada chama fatal)
+syscall(nome, args, id)  nome em MAIÚSCULAS. O retorno vai para o programa;
+  erro lançado vira erro no programa. { __dl: codigo } vira uma classe.
+  Para programas async o valor precisa ser copiável (sem funções).
+fatal(erro)  tela de erro. Retorno: ignorado
+
+PROPRIEDADES
+name, version  texto
+fps  MILISSEGUNDOS entre frames (padrão 16)
+programa_has_input = true  libera input_buffer() para programas
+accept_upload = true  mostra "Enviar arquivo"
+
+OPCIONAIS (retorno ignorado)
+fileupload(file_name, content, target_disk)
+  content: Uint8Array
+  target_disk: { display_name (texto ou undefined), number, system_name }
+program_killed(id)  programa async foi encerrado
+
+TELA E ENTRADA
+system32.screen_html(html) → undefined
+  onclick="metodo('x')" chama o método do kernel
+system32.screen(rgba) → undefined
+  erro RangeError se não tiver largura × altura × 4 bytes
+system32.screen_size() → { width, height }
+system32.input_buffer() → Array (vazio se nada); esvazia a fila (máx. 256)
+  { type: "keydown"|"keyup", key, code }
+  { type: "mouse…"|"touch…" (down, move, up, cancel), x, y, button }
+
+DISCOS
+system32.disk (= disk0), disk1…
+system32.get_disk(n) → disco ou null
+disco.storage_size() → número de bytes
+disco.read(inicio, tam) → Uint8Array (cópia)
+disco.write(inicio, tam, bytes) → undefined
+disco.reset() → undefined; APAGA o disco
+  read/write: RangeError fora do limite ou se bytes for maior que tam
+system32.list_disks() → [[nome, numero]] ; renomeado: [nome, numero, "diskN"]
+system32.rename_disk("disk1", nome) → undefined (máx. 30 letras;
+  nome vazio restaura); Error se o disco não existe
+
+RAM
+system32.ram.size() → número
+system32.ram.read(end) → número (0 a 255)
+system32.ram.read(end, tam) → Uint8Array (cópia)
+system32.ram.write(end, numero_ou_bytes) → undefined
+  fora do limite: RangeError
+
+PROCESSOS
+system32.execute(codigo, { id, mode, props })
+  mode "sync" (padrão) → o que o programa der em return
+  mode "async" → { pid, kill() → true/false }
+  Error: id inválido (use inteiro >= 1) ou uso de import
+system32.ps_programs() → [[id ou undefined, ms, jailbreak, props]]
+system32.kill_program(id) → true se encerrou algum async; senão false
+system32.set_prop(id, prop, valor) → true se o processo existe
+system32.get_prop(id, prop) → valor ou undefined
+system32.del_prop(id, prop) → true se apagou
+
+OUTROS
+system32.reboot() → undefined
+system32.shutdown() → undefined
+system32.download(nome, texto_ou_bytes) → true; false se chamado
+  menos de 500 ms depois do anterior
+system32.jailbreak → true/false
+system32.fetch(url) → Promise de Response; rejeita se bloqueado (CORS)</pre><pre id="doctp" hidden>DISPONÍVEL EM TODO PROGRAMA
+syscall(nome, ...args) → o que o kernel retornar; erro se ele lançar
+input_buffer() → Array de eventos desde a última leitura,
+  ou false se o kernel não liberar
+get_prop(prop) → valor ou undefined
+jailbreak() → Promise: API system32 ou false se negado
+  (a função só existe com Jailbreak on)
+console.log(...) → undefined; escreve no log
+args  Array de argumentos (apps dos exemplos)
+import e fetch não são permitidos.
+
+No modo async, syscall, input_buffer e get_prop retornam Promise.
+No modo sync, retornam o valor direto.
+Nos exemplos, o app é async se o código tiver "await".
+
+COM JAILBREAK
+const s = await jailbreak();
+No async, use await em cada chamada de s; kill() resolve undefined.
+s.jailbreak é true. Não pode mudar as próprias propriedades.
+
+SYSCALLS: WINDOWS E LINUX
+print(texto) → true
+read_file(caminho) → texto ou null (inexistente ou sem permissão)
+write_file(caminho, texto) → true; false se disco cheio ou negado
+download(nome, texto) → true
+import_dl(nome) → classe ou null
+alloc(bytes) → endereço ou null (sem espaço)
+free(end) → true
+ram_write(end, dados) → bytes gravados
+ram_read(end, tam) → Uint8Array
+  memória que não é sua: erro "segmentation fault"
+create_window(titulo) → número da janela
+set_window(w, html) → true; false se a janela não é sua
+  botões: onclick="ui('evento')"
+get_event(w) → evento (texto), null ou "close"
+close_window(w) → true
+get_user() → nome do usuário
+service_log(texto) → true
+
+SÓ WINDOWS
+delete_file(c) → true; false se não existe ou negado
+find_files(pasta) → Array de nomes (pastas terminam em /)
+message_box(texto, titulo, ["Sim", "Não"], tipo) → abre um pop-up
+  tipo: "info", "question", "warning" ou "error" (mostra o ícone)
+  async: Promise com o texto do botão, ou "close" no ✕
+  sync: true na hora (não espera a resposta)
+  titulo e botões são opcionais (até 4); null se já há 10 abertos
+get_tick_count() → ms desde o boot
+reg_read(chave) → texto ou null
+reg_write(chave, valor) → true/false
+reg_delete(chave) → true/false
+
+SÓ LINUX
+unlink(c) → true; false se não existe ou negado
+list_dir(pasta) → Array de nomes (pastas terminam em /)
+mkdir(c) → true/false
+uname() → "Linux distro"
+getpid() → número
+time() → segundos desde 1970
+getuid() → número    getgid() → número
+chmod(arquivo, "644") → true/false
+rename_disk("disk1", nome) → true; false se não for admin
+
+ANDROID E DemoOS: só print → true. ChromeOS: nenhuma.</pre></div>
+<div id="ask" hidden role="dialog" aria-modal="true"><div><p id="asktxt"></p><div class="row"><button id="no">Negar</button><button id="yes" class="pri">Autorizar</button></div></div></div>
+
+<script type="text/plain" id="demoKernel">class Kernel {
+  version = "1.2";
+  name = "DemoOS";
+  fps = 500;
+  programa_has_input = false; // true: programas podem usar input_buffer()
+
+  init() {
+    // contador de boots guardado no disco (byte 0)
+    const n = (system32.disk.read(0, 1)[0] + 1) % 256;
+    system32.disk.write(0, 1, new Uint8Array([n]));
+    this.boots = n;
+    this.ticks = 0;
+    this.msg = "pronto";
+    this.text = ""; // o que você digitar
+  }
+
+  frame() {
+    for (const e of system32.input_buffer()) {
+      if (e.type.endsWith("down") && "x" in e) this.msg = e.type + " em " + e.x + "," + e.y;
+      if (e.type !== "keydown") continue;
+      this.msg = "tecla: " + e.key;
+      if (e.key === "Backspace") this.text = this.text.slice(0, -1);
+      else if (e.key.length === 1) this.text = (this.text + e.key).slice(0, 60);
+    }
+    this.ticks++;
+    if (this.raw > 0) { this.raw--; return this.drawRaw(); }
+    system32.screen_html(`
+      <h3>${this.name} ${this.version}</h3>
+      <p>boot nº ${this.boots} | frame ${this.ticks}</p>
+      <p>${this.msg}</p>
+      <p>texto: ${this.text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</p>
+      <button onclick="saveDisk()">Salvar no disco</button>
+      <button onclick="readDisk()">Ler disco</button>
+      <button onclick="saveRam()">Salvar na RAM</button>
+      <button onclick="readRam()">Ler RAM</button>
+      <p><b>${(this.result || "").replace(/</g, "&lt;")}</b></p>
+      <button onclick="sync()">Programa sync</button>
+      <button onclick="bg()">Programa async</button>
+      <button onclick="crash()">Erro</button>
+      <p>Testes:</p>
+      ${Object.keys(this.tests()).map((n, i) => `<button onclick="runTest(${i})">${n}</button>`).join("")}
+      <button onclick="testRaw()">screen(rgba)</button>
+      <button onclick="testDownload()">download</button>
+      <button onclick="testFetch()">fetch</button>
+      <button onclick="toggleInput()">input: ${this.programa_has_input}</button>
+      <button onclick="testProgram()">programa async</button>
+      <button onclick="system32.shutdown()">desligar</button>
+      <p><b>${(this.report || "").replace(/</g, "&lt;")}</b></p>
+      ${system32.jailbreak ? '<button onclick="jb()">Jailbreak</button>' : ""}
+      <button onclick="system32.reboot()">Reiniciar</button>`);
+  }
+
+  bytes() {
+    const b = new Uint8Array(64);
+    b.set(new TextEncoder().encode(this.text).slice(0, 64));
+    return b;
+  }
+  show(b, from) {
+    this.result = "Lido " + from + ": " + (new TextDecoder().decode(b).replace(/\0/g, "") || "(vazio)");
+  }
+  saveDisk() { system32.disk.write(16, 64, this.bytes()); this.msg = "salvo no disco"; }
+  readDisk() { this.show(system32.disk.read(16, 64), "do disco"); }
+  saveRam() { system32.ram.write(0, this.bytes()); this.msg = "salvo na RAM"; }
+  readRam() { this.show(system32.ram.read(0, 64), "da RAM"); }
+
+  sync() {
+    system32.execute(`syscall("print", "olá do sync")`, { id: 1, props: { nome: "sync" } });
+  }
+
+  bg() {
+    system32.execute(`
+      for (let i = 1; i <= 5; i++) {
+        await new Promise(r => setTimeout(r, 700));
+        await syscall("print", "async passo " + i);
+      }`, { mode: "async", id: 2, props: { nome: "contagem" } });
+  }
+
+  jb() {
+    system32.execute(`
+      const s = await jailbreak();
+      if (!s) return syscall("print", "jailbreak negado");
+      const n = await s.disk.storage_size();
+      await syscall("print", "jailbreak ok, disco: " + n);`,
+      { mode: "async", id: 3, props: { nome: "jailbreak" } });
+  }
+
+  runTest(i) {
+    const [name, fn] = Object.entries(this.tests())[i];
+    try {
+      const r = fn();
+      if (r !== true && r !== "pular") throw new Error("retorno inesperado");
+      this.report = (r === "pular" ? "PULADO " : "OK ") + name;
+    } catch (e) { this.report = "FALHOU " + name + ": " + e.message; }
+  }
+
+  tests() {
+    const t = {};
+    const check = (name, fn) => { t[name] = fn; };
+    const throws = fn => { try { fn(); } catch { return true; } return false; };
+    const s = system32, ram = s.ram, disk = s.disk;
+
+    check("screen_size", () => s.screen_size().width > 0 && s.screen_size().height > 0);
+    check("ram.read/write", () => {
+      const a = ram.size() - 3, old = ram.read(a, 3);
+      try {
+        ram.write(a, 7); ram.write(a + 1, [8, 9]);
+        return ram.read(a) === 7 && ram.read(a, 3).join() === "7,8,9";
+      } finally { ram.write(a, old); }
+    });
+    check("ram fora do limite", () => throws(() => ram.read(ram.size())));
+    check("disk0 e get_disk", () => s.disk === s.disk0 && s.get_disk(0).storage_size() === disk.storage_size() && s.get_disk(99) === null);
+    check("disco fora do limite", () => throws(() => disk.read(disk.storage_size(), 1)) && throws(() => disk.write(0, 1, [1, 2])));
+    check("list_disks e rename_disk", () => {
+      const first = s.list_disks()[0], old = first.length === 3 ? first[0] : "disk0";
+      try {
+        s.rename_disk("disk0", "teste");
+        const d = s.list_disks()[0];
+        return d[0] === "teste" && d[1] === 0 && d[2] === "disk0";
+      } finally { s.rename_disk("disk0", old); }
+    });
+    check("reset (só em disk1 vazio)", () => {
+      const d = s.get_disk(1);
+      if (!d || d.read(0, d.storage_size()).some(x => x)) return "pular";
+      d.write(0, 1, [5]); d.reset();
+      return d.read(0, 1)[0] === 0;
+    });
+    check("execute sync retorna valor", () => s.execute("return 2 + 2") === 4);
+    check("get_prop no programa", () => s.execute('return get_prop("nome")', { id: 901, props: { nome: "t" } }) === "t");
+    check("input_buffer no programa", () => {
+      const r = s.execute("return input_buffer()");
+      return this.programa_has_input ? Array.isArray(r) : r === false;
+    });
+    check("id inválido", () => throws(() => s.execute("", { id: -1 })));
+    check("import bloqueado", () => throws(() => s.execute("imp" + "ort('x')")));
+    check("jailbreak é booleano", () => typeof s.jailbreak === "boolean");
+
+    const wait = "await new Promise(r => setTimeout(r, 60000))";
+    check("processos e propriedades", () => {
+      const p = s.execute(wait, { id: 902, mode: "async", props: { a: 1 } });
+      try {
+        const row = s.ps_programs().find(x => x[0] === 902);
+        this.killed = null;
+        return p.pid > 0 && row[1] >= 0 && row[2] === false && row[3].a === 1
+          && s.set_prop(902, "b", 2) === true && s.get_prop(902, "b") === 2
+          && s.del_prop(902, "b") === true && s.del_prop(902, "b") === false
+          && s.get_prop(902, "b") === undefined
+          && s.kill_program(902) === true && this.killed === 902
+          && s.kill_program(902) === false;
+      } finally { p.kill(); }
+    });
+    check("pid.kill()", () => {
+      const p = s.execute(wait, { id: 903, mode: "async" });
+      return p.kill() === true && p.kill() === false;
+    });
+    check("processo inexistente", () => s.set_prop(999, "a", 1) === false && s.get_prop(999, "a") === undefined);
+    return t;
+  }
+
+  program_killed(id) { this.killed = id; }
+
+  drawRaw() {
+    const { width: w, height: h } = system32.screen_size();
+    const px = new Uint8Array(w * h * 4);
+    for (let y = 0, i = 0; y < h; y++)
+      for (let x = 0; x < w; x++, i += 4) px.set([x * 255 / w, y * 255 / h, 160, 255], i);
+    system32.screen(px);
+  }
+  testRaw() { this.raw = 6; }
+  testDownload() {
+    const a = system32.download("teste.txt", "ok"), b = system32.download("teste2.txt", "ok");
+    this.msg = "download: " + a + ", repetido na hora: " + b + " (esperado true, false)";
+  }
+  testFetch() {
+    this.msg = "fetch...";
+    system32.fetch("data:text/plain,ok").then(r => r.text())
+      .then(t => { this.msg = "fetch: " + t; }, e => { this.msg = "fetch bloqueado: " + e.message; });
+  }
+  toggleInput() { this.programa_has_input = !this.programa_has_input; }
+  testProgram() {
+    system32.execute(`
+      const a = await syscall("print", "teste");
+      const nome = await get_prop("nome");
+      const entrada = await input_buffer();
+      let erro = false;
+      try { await syscall("nao_existe"); } catch { erro = true; }
+      await syscall("print", "async: print=" + a + " nome=" + nome + " input=" + (entrada === false ? false : "lista") + " erro=" + erro);`,
+      { id: 904, mode: "async", props: { nome: "teste" } });
+  }
+
+  accept_upload = true;
+  fileupload(file_name, content, target_disk) {
+    this.msg = "upload: " + file_name + " (" + content.length + " B) para " + target_disk.system_name;
+  }
+
+  crash() { throw new Error("erro de teste"); }
+
+  syscall(name, args, id) {
+    if (name === "PRINT") {
+      this.msg = "[" + id + "] " + args[0];
+      return true;
+    }
+    throw new Error("syscall desconhecida: " + name);
+  }
+
+  fatal(error) {
+    system32.screen_html(`<h2>Kernel panic</h2><p>${error.message}</p>
+      <button onclick="system32.reboot()">Reboot</button>`);
+  }
+}
+</script>
+
+<script type="text/plain" id="osKernel">class Kernel {
+  skin = __SKIN__;
+  version = "1.0";
+  name = this.skin.name;
+  fps = 100;
+  apps = { notas: "📝 Notas", calc: "🧮 Calculadora", arq: "📁 Arquivos", sobre: "ℹ️ Sobre" };
+
+  init() {
+    if (this.skin.real) this.apps.cfg = "⚙️ Ajustes";
+    this.view = this.skin.real ? "boot" : "home";
+    this.app = null;
+    this.menu = false;
+    this.ticks = 0;
+    this.expr = "";
+    this.status = "";
+    this.wall = system32.disk.read(0, 1)[0] % 3;
+    this.note = new TextDecoder().decode(system32.disk.read(16, 200)).replace(/\0/g, "");
+  }
+
+  frame() {
+    for (const e of system32.input_buffer()) {
+      if (e.type !== "keydown" || this.app !== "notas") continue;
+      if (e.key === "Backspace") this.note = this.note.slice(0, -1);
+      else if (e.key === "Enter") this.note += "\n";
+      else if (e.key.length === 1) this.note = (this.note + e.key).slice(0, 180);
+      this.status = "não salvo";
+    }
+    if (this.view === "boot" && ++this.ticks > 20) this.view = "lock";
+    this.draw();
+  }
+
+  btn(action, label, style = "") {
+    return `<button onclick="${action}" style="border:0;margin:3px;padding:8px 10px;color:#fff;background:#0005;border-radius:${this.skin.radius}px;${style}">${label}</button>`;
+  }
+  esc(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+
+  content() {
+    if (this.app === "notas") return `<p>Toque em Teclado para escrever.</p>
+      <pre style="white-space:pre-wrap;background:#fff;color:#111;min-height:60px;padding:6px">${this.esc(this.note)}</pre>
+      ${this.btn("save()", "Salvar")} ${this.status}`;
+    if (this.app === "calc") return `<h2>${this.expr || "0"}</h2>` +
+      ["789/", "456*", "123-", "C0=+"].map(row => `<div>${[...row].map(k =>
+        this.btn(`key('${k}')`, k, "width:46px")).join("")}</div>`).join("");
+    if (this.app === "arq") return this.note
+      ? `<p>notas.txt (${new TextEncoder().encode(this.note).length} B)</p>${this.btn("erase()", "Apagar")}`
+      : "<p>Nenhum arquivo.</p>";
+    if (this.app === "cfg") return this.btn("paper()", "Trocar papel de parede");
+    const s = system32.screen_size();
+    return `<p>${this.name}</p><p>RAM: ${system32.ram.size() / 1024} KB<br>Disco: ${system32.disk.storage_size() / 1024} KB<br>Tela: ${s.width}×${s.height}</p>`;
+  }
+
+  draw() {
+    const k = this.skin, time = k.h12 ? new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }) : new Date().toTimeString().slice(0, 5);
+    const wall = [k.wall, "linear-gradient(#111,#444)", "linear-gradient(45deg,#7c2d12,#f59e0b)"][this.wall];
+    const page = body => {
+      const s = `<div style="position:absolute;inset:0;display:flex;flex-direction:column;background:${wall};color:#fff;font-size:${k.font || 15}px">${body}${this.overlay ? this.overlay() : ""}</div>`;
+      if (s.length < 100000 || s !== this.last) system32.screen_html(this.last = s);
+    };
+    const center = body => page(`<div style="margin:auto;text-align:center">${body}</div>`);
+    if (this.view === "boot") return center(`<h2>${this.name}</h2><p>iniciando${".".repeat(this.ticks / 4 % 4)}</p>`);
+    if (this.view === "lock") return center(`<h1 style="font-size:56px">${time}</h1>${this.lockButtons ? this.lockButtons() : this.btn("unlock()", "Desbloquear")}`);
+    const list = Object.entries(this.apps).map(([id, label]) => this.btn(`open('${id}')`, label)).join("");
+    const win = this.app && `<div style="background:#1f2937;border-radius:${k.radius / 2}px;margin:${k.mobile ? 0 : 8}px;flex:1;overflow:auto;padding:8px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b>${this.apps[this.app]}</b>${this.btn("close()", "✕")}</div>${this.content()}</div>`;
+    const power = this.btn("system32.reboot()", "Reiniciar") + this.btn("system32.shutdown()", "Desligar");
+    const main = `<div style="flex:1;display:flex;flex-direction:column;min-height:0;overflow:auto">${win ||
+      (this.desktop?.() ?? `<div style="display:flex;flex-wrap:wrap;align-content:flex-start;padding:8px">${list}</div>`)}</div>`;
+    const menu = !this.menu ? "" : this.startMenu?.(power) ?? `<div style="background:${k.bar};padding:8px">${k.mobile ? "" : list}${power}</div>`;
+    if (k.mobile) return page(`<div onclick="toggle()" style="display:flex;justify-content:space-between;background:${k.bar};padding:4px 12px"><span>${time}</span><span>📶 🔋 100%</span></div>${menu}${main}
+      <div style="display:flex;justify-content:space-around;background:${k.bar}">${this.btn("close()", "Voltar")}${this.btn("close()", "Início")}${this.btn("toggle()", "Menu")}</div>`);
+    page(`${main}${menu}<div style="display:flex;align-items:center;justify-content:${k.center ? "center" : "flex-start"};background:${k.bar}">
+      ${this.btn("toggle()", k.start)}${this.app ? this.btn("close()", this.apps[this.app]) : ""}<span style="${k.center ? "margin-left:12px" : "margin-left:auto;padding-right:8px"}">${time}</span></div>`);
+  }
+
+  unlock() { this.view = "home"; }
+  open(id) { this.app = id; this.menu = false; this.status = ""; }
+  close() { this.app = null; this.menu = false; }
+  toggle() { this.menu = !this.menu; }
+  save() {
+    const b = new Uint8Array(200);
+    b.set(new TextEncoder().encode(this.note).slice(0, 200));
+    system32.disk.write(16, 200, b);
+    this.status = "salvo";
+  }
+  erase() { this.note = ""; this.save(); }
+  paper() { this.wall = (this.wall + 1) % 3; system32.disk.write(0, 1, [this.wall]); }
+  key(k) {
+    if (k === "C") this.expr = "";
+    else if (k === "=") {
+      try { this.expr = String(new Function("return " + this.expr)() ?? ""); }
+      catch { this.expr = "erro"; }
+    } else this.expr = (this.expr === "erro" ? "" : this.expr) + k;
+  }
+
+  syscall(name) { throw new Error("syscall desconhecida: " + name); }
+  fatal(error) { // FATAL1
+    const msg = this.esc(String(error?.message ?? error));
+    const reboot = `<button onclick="system32.reboot()" style="margin:16px 0 0;padding:10px 18px;background:#0000;color:#fff;border:1px solid #fff">Reiniciar</button>`;
+    const screen = (bg, font, body) => system32.screen_html(`<div style="position:absolute;inset:0;overflow:auto;padding:6%;background:${bg};color:#fff;font-family:${font}">${body}${reboot}</div>`);
+    if (this.skin.win) return screen("#0078d7", "sans-serif", `<div style="font-size:72px">:(</div>
+      <p style="font-size:22px">O computador encontrou um problema e precisa ser reiniciado.</p>
+      <p>Código de parada: KERNEL_MODE_EXCEPTION_NOT_HANDLED</p><p>${msg}</p>`);
+    const trace = this.esc(String(error?.stack || "").split("\n").slice(0, 6).join("\n"));
+    screen("#000", "monospace", `<pre style="white-space:pre-wrap;font-size:15px">Kernel panic - not syncing: ${msg}
+CPU: 0 PID: 0 Comm: ${this.esc(this.name)}
+Call Trace:
+${trace}
+---[ end Kernel panic - not syncing: ${msg} ]---</pre>`);
+  }
+}
+</script>
+
+<script type="text/plain" id="fsKernel">
+// arquivos, loja de apps e registro (PS1) (PS2)
+class Kernel extends Base {
+  accept_upload = true;
+  catalog = {
+    dado: 'syscall("print", "Você tirou " + (1 + Math.random() * 6 | 0))',
+    moeda: 'syscall("print", Math.random() < .5 ? "Cara" : "Coroa")',
+    hora: 'syscall("print", new Date().toLocaleString())'
+  };
+
+  init() {
+    super.init();
+    this.fps = 100; this.history = []; this.boot = Date.now(); this.view_img = null;
+    const win = this.skin.win;
+    this.dir = this.skin.distro ? "usr/apps/" : win ? "Program Files/" : "Android/";
+    this.notes = (this.skin.distro ? "home/" : win ? "Users/" : "Documents/") + "notas.txt";
+    this.cmd = ""; this.lines = ["digite help"];
+    if (this.skin.distro) Object.assign(this.catalog, {
+      cowsay: 'syscall("print", "< " + (args.join(" ") || "muu") + " >\\n  (oo)")',
+      neofetch: 'syscall("print", "Linux simulado em system32")',
+      rev: 'syscall("print", [...args.join(" ")].reverse().join(""))',
+      sysinfo: 'syscall("print", syscall("uname") + " | pid " + syscall("getpid") + " | " + syscall("list_dir", "/").length + " itens em /")'
+    });
+    if (win) this.catalog.aviso = 'syscall("message_box", args.join(" ") || "Olá! Uptime: " + syscall("get_tick_count") + " ms")';
+    this.regFile = "Windows/registry.dat";
+    this.drive = 0; this.path = ""; this.edit = null; this.clip = null; this.out = "";
+    let fs = this.load(0);
+    if (!fs || !Object.keys(fs).length) {
+      fs = {};
+      (this.skin.distro ? ["home/", "etc/", "usr/", "usr/apps/", ...(this.skin.distro === "nixos" ? ["etc/nixos/"] : [])] : win ? ["Windows/", "Windows/System32/", "Program Files/", "Users/"] : ["Android/", "Download/", "Documents/"]).forEach(d => fs[d] = "");
+    }
+    if (this.skin.distro === "nixos") {
+      const c = "etc/nixos/";
+      if (!(fs[c + "configuration.nix"] || "").includes("{")) fs[c + "configuration.nix"] = '{ config, pkgs, ... }:\n{\n  imports = [ ./hardware-configuration.nix ./pacotes.nix ];\n  networking.hostName = "nixos";\n  desktop.wallpaper = 0;\n}\n';
+      fs[c + "hardware-configuration.nix"] ??= '{ config, lib, ... }:\n{\n  fileSystems."/" = { device = "/dev/sda"; fsType = "s32fs"; };\n}\n';
+      fs[c + "pacotes.nix"] ??= '{ pkgs, ... }:\n{\n  environment.systemPackages = with pkgs; [\n    # dado moeda hora cowsay\n  ];\n}\n';
+    }
+    if (win) {
+      let old = {};
+      try { old = JSON.parse(fs[this.regFile] || "{}"); } catch {}
+      fs[this.regFile] = JSON.stringify({
+        "HKLM/Windows/Versao": "10.0", "HKLM/System/NomeComputador": "PC-S32", "HKLM/System/ProtegerWindows": "1",
+        "HKCU/Desktop/Wallpaper": "0", "HKCU/Desktop/TextoIniciar": "Iniciar", "HKCU/Desktop/CorBarra": this.skin.bar,
+        "HKCU/Desktop/RaioBordas": String(this.skin.radius), "HKCU/Desktop/TamanhoFonte": "15",
+        "HKCU/Relogio/Formato12h": "0", "HKCU/Explorer/MostrarExtensoes": "1", ...old });
+    }
+    this.store(0, fs);
+    this.refresh();
+  }
+
+  load(n) {
+    const d = system32.get_disk(n), size = d.storage_size();
+    const h = d.read(0, Math.min(8, size));
+    try {
+      if (new TextDecoder().decode(h.slice(0, 4)) === "S32F") {
+        const len = new DataView(h.buffer).getUint32(4);
+        return JSON.parse(new TextDecoder().decode(d.read(8, len)));
+      }
+    } catch { return null; }
+    return d.read(0, size).every(x => !x) ? {} : null;
+  }
+  store(n, fs) {
+    const d = system32.get_disk(n), body = new TextEncoder().encode(JSON.stringify(fs));
+    if (body.length + 8 > d.storage_size()) { this.status = "disco cheio"; return false; }
+    const all = new Uint8Array(body.length + 8);
+    all.set(new TextEncoder().encode("S32F"));
+    new DataView(all.buffer).setUint32(4, body.length);
+    all.set(body, 8);
+    d.write(0, all.length, all);
+    return true;
+  }
+  reg() { try { return JSON.parse((this.load(0) || {})[this.regFile] || "{}"); } catch { return {}; } }
+
+  refresh() {
+    const fs = this.load(0) || {}, reg = this.reg();
+    this.note = fs[this.notes] || "";
+    this.wall = Math.abs(parseInt(this.skin.win ? reg["HKCU/Desktop/Wallpaper"] : fs._wall) || 0) % 3;
+    if (this.skin.win) {
+      const g = n => reg["HKCU/Desktop/" + n];
+      this.skin.start = this.esc(g("TextoIniciar") || "Iniciar");
+      if (/^#[0-9a-f]{3,8}$/i.test(g("CorBarra"))) this.skin.bar = g("CorBarra");
+      this.skin.radius = Math.min(40, Math.abs(parseInt(g("RaioBordas")) || 0));
+      this.skin.font = Math.min(32, Math.max(10, parseInt(g("TamanhoFonte")) || 15));
+      this.skin.h12 = reg["HKCU/Relogio/Formato12h"] === "1";
+    }
+    for (const id in this.apps) if (id.startsWith("x:")) delete this.apps[id];
+    this.apps.loja = "🛍️ Loja";
+    if (this.skin.win || this.skin.distro === "ubuntu") this.apps.fotos = "🖼️ Imagens";
+    if (this.skin.distro) this.apps.term = ">_ Terminal";
+    if (this.skin.win) this.apps.term = ">_ cmd";
+    if (this.skin.win) this.apps.reg = "🗂️ Registro";
+    for (const id in this.catalog)
+      if (fs[this.dir + id + ".app"] !== undefined) this.apps["x:" + id] = "📦 " + id;
+  }
+
+  open(id) { super.open(id); this.edit = null; this.sel = null; this.out = ""; this.arm = false; this.refresh(); }
+  frame() {
+    if (this.app === "term")
+      for (const e of system32.input_buffer()) {
+        if (e.type !== "keydown") continue;
+        if (e.key === "Enter") this.enter();
+        else if (e.key === "Backspace") this.cmd = this.cmd.slice(0, -1);
+        else if (e.key.length === 1) this.cmd = (this.cmd + e.key).slice(0, 80);
+      }
+
+    if (this.edit && (this.app === "arq" || this.app === "reg"))
+      for (const e of system32.input_buffer()) {
+        if (e.type !== "keydown") continue;
+        const k = e.key, v = this.edit.v;
+        if (k === "Backspace") this.edit.v = v.slice(0, -1);
+        else if (k === "Enter") this.edit.v += "\n";
+        else if (k.length === 1) this.edit.v = (v + k).slice(0, 4000);
+      }
+    super.frame();
+  }
+
+  label(n) {
+    if (this.skin.distro) {
+      const d = system32.list_disks()[n];
+      return n ? "/mnt/" + (d[2] ? d[0] : "sd" + String.fromCharCode(97 + n)) + "/" : "/";
+    }
+    return this.skin.win ? String.fromCharCode(67 + n) + ":" + String.fromCharCode(92) : n ? "Cartão SD " + n + "/" : "Interno/";
+  }
+  show(path) { return this.skin.win ? path.split("/").join(String.fromCharCode(92)) : path; }
+  entries() {
+    const p = this.path;
+    return Object.keys(this.load(this.drive) || {}).filter(k => k.startsWith(p) && k !== p && k[0] !== "_" && !k.slice(p.length, -1).includes("/")).sort();
+  }
+
+  // ---------- opções de arquivo ----------
+  allowed() { return true; }
+  loadEdit() { return true; }
+  imgData(img) { return img.v; }
+  opts(i) { this.sel = this.entries()[i] || null; this.sub = null; this.status = ""; this.out = ""; this.confirm = false; }
+  back() { if (this.sub) this.sub = null; else this.sel = null; this.confirm = false; this.status = ""; }
+  optionsView() {
+    const b = (a, t) => this.btn(a, t), k = this.sel, dir = k.endsWith("/");
+    const v = (this.load(this.drive) || {})[k] || "";
+    let body;
+    if (this.sub === "open") body = (v.startsWith("data:") ? "" : b("openWith('text')", "Editor de texto") + b("openWith('run')", "Executar como programa"))
+      + (this.isImage(v) && this.apps.fotos ? b("openWith('img')", "Visualizador de imagens") : "") + b("openWith('hex')", "Hexadecimal");
+    else if (this.sub === "hex") body = `<pre style="white-space:pre-wrap">${[...this.bytesOf(v).slice(0, 256)].map(x => x.toString(16).padStart(2, "0")).join(" ")}</pre>`;
+    else if (this.sub === "access") body = this.accessView(k);
+    else body = b("remove()", this.confirm ? "Deletar (confirmar)" : "Deletar") + b("askName()", "Renomear")
+      + (dir ? "" : b("openMenu()", "Abrir com")) + b("accessMenu()", "Gerenciar acesso")
+      + (this.skin.win ? b("pinSel()", "Colocar na área de trabalho") : "")
+      + (dir ? "" : b("copySel()", "Copiar") + b("downloadSel()", "Baixar"));
+    return `<p>${this.esc(this.show(k))}</p>${body}<p>${b("back()", "Voltar")} ${this.esc(this.status)}</p><p>${this.esc(this.out)}</p>`;
+  }
+  index() { return this.entries().indexOf(this.sel); }
+  openMenu() { this.sub = "open"; }
+  accessMenu() { this.sub = "access"; this.status = ""; }
+  copySel() { this.copy(this.index()); }
+  downloadSel() { this.download(this.index()); }
+  remove() {
+    const k = this.sel, fs = this.load(this.drive);
+    if (k.endsWith("/") && !this.confirm && Object.keys(fs).some(x => x !== k && x.startsWith(k))) { this.confirm = true; this.status = "a pasta tem conteúdo"; return; }
+    this.confirm = false;
+    this.del(this.index());
+    if (this.load(this.drive)[k] === undefined) { this.sel = null; this.status = "deletado"; }
+  }
+  askName() {
+    this.status = "";
+    this.edit = { k: "Novo nome", v: this.sel.replace(/\/$/, "").split("/").pop(), rename: this.sel };
+  }
+  rename(old, value) {
+    const name = value.replace(/[\n\/\\]/g, "").replace(/^[_.]+/, "").trim(), fs = this.load(this.drive);
+    if (!name) { this.status = "digite um nome"; return false; }
+    const dir = old.endsWith("/"), base = old.replace(/[^/]*\/?$/, ""), next = base + name + (dir ? "/" : "");
+    if (next === old) { this.edit = null; return false; }
+    if (fs[base + name] !== undefined || fs[base + name + "/"] !== undefined) { this.status = "já existe"; return false; }
+    if (this.skin.win && !this.drive && old.startsWith("Windows/") && this.reg()["HKLM/System/ProtegerWindows"] !== "0") { this.status = "pasta do sistema protegida"; return false; }
+    const keys = Object.keys(fs).filter(x => x === old || (dir && x.startsWith(old)));
+    if (keys.some(x => this.locked(x))) return false;
+    for (const x of keys) { fs[next + x.slice(old.length)] = fs[x]; delete fs[x]; }
+    if (!this.store(this.drive, fs)) return false;
+    this.edit = null; this.sel = next; this.status = "renomeado"; this.refresh();
+    return true;
+  }
+  openWith(how) {
+    const k = this.sel, i = this.index();
+    if (i < 0 || !this.allowed(i)) return;
+    const v = this.load(this.drive)[k];
+    if (how === "hex") this.sub = "hex";
+    else if (how === "img") { this.app = "fotos"; this.view_img = this.drive + ":" + k; }
+    else if (how === "run") this.run(v, [], k.split("/").pop());
+    else { this.edit = { k, v }; if (!this.loadEdit()) this.edit = null; }
+  }
+  readOnly() { try { return JSON.parse((this.load(this.drive) || {}).__ro || "[]"); } catch { return []; } }
+  locked(k) {
+    const hit = this.readOnly().some(x => x === k || (x.endsWith("/") && k.startsWith(x)));
+    if (hit) this.status = "somente leitura";
+    return hit;
+  }
+  accessView() { return this.btn("toggleRO()", this.readOnly().includes(this.sel) ? "Permitir alterações" : "Tornar somente leitura"); }
+  toggleRO() {
+    const fs = this.load(this.drive), list = this.readOnly();
+    fs.__ro = JSON.stringify(list.includes(this.sel) ? list.filter(x => x !== this.sel) : [...list, this.sel]);
+    this.store(this.drive, fs);
+  }
+
+  content() {
+    const b = (a, t) => this.btn(a, t);
+    if (this.app === "fotos") return this.gallery();
+    if (this.app === "arq" && this.sel && !this.edit) return this.optionsView();
+    if (this.edit) return `<p>${this.esc(this.show(this.edit.k))} (use Teclado)</p>
+      <pre style="white-space:pre-wrap;background:#fff;color:#111;min-height:50px;padding:6px">${this.esc(this.edit.v)}</pre>
+      ${b("done()", "Salvar")}${b("cancel()", "Voltar")}${this.edit.k.endsWith(".app") ? b("runFile()", "Executar") : ""}<p>${this.esc(this.out)} ${this.status}</p>`;
+    if (this.app === "term") return `<pre style="white-space:pre-wrap;background:#0009;padding:6px">${this.esc(this.lines.join("\n") + "\n" + this.prompt() + this.cmd)}_</pre>${b("enter()", "⏎ Executar")}`;
+    if (this.app === "arq") {
+      const drives = system32.list_disks().map(d => b(`go(${d[1]})`, (this.skin.distro ? "sd" + String.fromCharCode(97 + d[1]) : this.label(d[1])) + (d[2] ? " " + this.esc(d[0]) : ""))).join("") + (this.skin.win || this.skin.distro ? b("renameDisk()", "✏️ Renomear disco") : "");
+      if (!this.load(this.drive)) return drives + `<p>Disco não formatado (formato desconhecido).</p>${b("format()", this.arm ? "Confirmar: apaga tudo" : "Formatar")}`;
+      const rows = this.entries().map((k, i) => {
+        const dir = k.endsWith("/");
+        return `<div>${b(`pick(${i})`, (dir ? "📁 " : "📄 ") + this.esc(this.fileName(k)))}${b(`opts(${i})`, "⋯")}</div>`;
+      }).join("");
+      return `${drives}<p>${this.label(this.drive)}${this.esc(this.show(this.path))} ${this.status}</p>
+        ${b("up()", "⬆")}${b("create(1)", "Nova pasta")}${b("create(0)", "Novo arquivo")}${this.clip ? b("paste()", "Colar") : ""}${rows || "<p>Pasta vazia.</p>"}`;
+    }
+    if (this.app === "loja") return Object.keys(this.catalog).map(id =>
+      `<div>${id} ${this.apps["x:" + id] ? b(`uninstall('${id}')`, "Desinstalar") : b(`install('${id}')`, "Instalar")}</div>`).join("") + this.status;
+    if (this.app === "reg") return Object.entries(this.reg()).map(([k, v], i) =>
+      `<div style="font-size:12px">${this.esc(this.show(k))} ${b(`regEdit(${i})`, this.esc(v))}</div>`).join("") + "<p>Novas chaves: no cmd, reg add CHAVE VALOR</p>";
+    if (this.app && this.app.startsWith("x:")) return `${b("runApp()", "Executar")}<h3>${this.esc(this.out)}</h3>`;
+    return super.content();
+  }
+
+  resolve(a) {
+    const out = [];
+    for (const p of (a.startsWith("/") ? a : this.path + a).split("/"))
+      if (p === "..") out.pop(); else if (p && p !== ".") out.push(p);
+    return out.join("/");
+  }
+  prompt() { return this.label(this.drive) + this.show(this.path) + (this.skin.win ? ">" : "$ "); }
+  enter() {
+    const line = this.cmd.trim(), [word, ...args] = line.split(/\s+/), win = this.skin.win;
+    const alias = { copy: "cp", move: "mv", ren: "mv", find: "grep", label: "e2label", dir: "ls", md: "mkdir", type: "cat", del: "rm", rd: "rm", rmdir: "rm", cls: "clear", ver: "uname" };
+    const c = win ? alias[word.toLowerCase()] || word.toLowerCase() : word;
+    let a = args.join(" ");
+    if (win) {
+      a = a.split(String.fromCharCode(92)).join("/").replace(/^[a-z]:/i, "");
+      if (/^[a-z]:$/i.test(word)) {
+        const n = word.toUpperCase().charCodeAt(0) - 67;
+        if (system32.get_disk(n)) this.go(n); else this.lines.push("unidade não encontrada");
+        this.cmd = "";
+        return;
+      }
+    } else if (c === "cd" && a.startsWith("/")) {
+      const m = a.match(/^\/mnt\/([^\/]+)(.*)$/), n = m ? this.findDisk(m[1]) : 0;
+      if (n >= 0) { this.drive = n; this.path = ""; if (m) a = m[2] || "/"; }
+    }
+    const nix = this.skin.distro === "nixos", fs = this.load(this.drive);
+    this.cmd = "";
+    if (!c) return;
+    this.history.push(line);
+    let out = "", x;
+    const k = a ? this.resolve(a) : "", isDir = k === "" || (fs && fs[k + "/"] !== undefined);
+    const save = () => { if (!this.store(this.drive, fs)) out = this.status || "disco cheio"; };
+    if (c === "clear") { this.lines = []; return; }
+    if (c === "help" && win) out = "dir cd md type del rd copy move ren find label date whoami hostname tasklist taskkill reg download echo TEXTO > ARQ cls ver C: D:\napps: " + Object.keys(this.catalog).join(" ");
+    else if (c === "help") out = "lsblk " + "ls cd pwd mkdir touch cat rm cp mv head tail wc grep find df du free date whoami hostname history ps kill e2label download echo TEXTO > ARQ uname clear\n" + (nix ? "nix-env -iA APP | nix-env -e APP | nixos-rebuild switch" : "apt install APP | apt remove APP") + "\napps: " + Object.keys(this.catalog).join(" ");
+    else if (c === "uname") out = win ? this.name : "Linux " + this.skin.distro;
+    else if (!win && c === "lsblk") out = system32.list_disks().map(d => "sd" + String.fromCharCode(97 + d[1]) + "  " + system32.get_disk(d[1]).storage_size() + " B  " + this.label(d[1]) + (d[2] ? "  " + d[0] : "")).join("\n");
+    else if (!fs) out = "disco não formatado";
+    else if (c === "ls") out = this.entries().map(x => x.slice(this.path.length)).join("  ");
+    else if (c === "cd") { if (isDir) this.path = k ? k + "/" : ""; else out = "pasta não encontrada"; }
+    else if ((c === "mkdir" || c === "touch") && k) {
+      if (fs[k] === undefined && !isDir) { fs[c === "mkdir" ? k + "/" : k] = ""; save(); }
+      else out = "já existe";
+    }
+    else if ((x = this.more(c, a, line, fs, k, save)) !== undefined) out = x;
+    else if (c === "cat") out = fs[k]?.startsWith("data:") ? "(arquivo binário)" : fs[k] ?? "arquivo não encontrado";
+    else if (c === "rm") {
+      if (k && fs[k] !== undefined) { delete fs[k]; save(); }
+      else if (k && isDir) { for (const x in fs) if (x.startsWith(k + "/")) delete fs[x]; save(); }
+      else out = "não encontrado";
+    }
+    else if (c === "echo") {
+      const [text, file] = a.split(">");
+      if (file && file.trim()) { fs[this.resolve(file.trim())] = text.trim(); save(); }
+      else out = a;
+    }
+    else if (!win && !nix && c === "apt" && args[0] === "install" && this.catalog.hasOwnProperty(args[1])) { this.install(args[1]); out = "instalado"; }
+    else if (!win && !nix && c === "apt" && args[0] === "remove" && this.catalog.hasOwnProperty(args[1])) { this.uninstall(args[1]); out = "removido"; }
+    else if (nix && c === "nix-env" && args[0] === "-iA" && this.catalog.hasOwnProperty(args[1])) { this.install(args[1]); out = "instalado"; }
+    else if (nix && c === "nix-env" && args[0] === "-e" && this.catalog.hasOwnProperty(args[1])) { this.uninstall(args[1]); out = "removido"; }
+    else if (nix && line === "nixos-rebuild switch") {
+      try { this.rebuild(); out = "sistema reconstruído"; }
+      catch (e) { out = "error: " + e.message; }
+    }
+    else if (this.load(0)[this.dir + word + ".app"] !== undefined) { this.run(this.load(0)[this.dir + word + ".app"], args, word); out = this.out; }
+    else out = "comando não encontrado";
+    this.lines = [...this.lines, (win ? "> " : "$ ") + line, ...(out ? [out] : [])].slice(-20);
+  }
+  go(n) { this.drive = n; this.path = ""; this.status = ""; this.arm = false; }
+  format() { if (!this.arm) { this.arm = true; return; } this.arm = false; system32.get_disk(this.drive).reset(); }
+  up() { this.path = this.path.replace(/[^/]*\/$/, ""); this.status = ""; }
+  pick(i) {
+    const k = this.entries()[i];
+    if (!k) return;
+    this.status = ""; this.out = "";
+    if (k.endsWith("/")) this.path = k;
+    else {
+      const v = this.load(this.drive)[k];
+      if (!this.isImage(v)) this.edit = v.startsWith("data:") ? null : { k, v };
+      else if (this.apps.fotos) { this.app = "fotos"; this.view_img = this.drive + ":" + k; }
+      if (v.startsWith("data:") && !this.isImage(v)) this.status = "arquivo binário";
+      if (this.edit && !this.loadEdit()) this.edit = null;
+    }
+  }
+  create(dir) {
+    this.status = ""; this.out = "";
+    this.edit = { k: dir ? "Nome da nova pasta" : "Nome do novo arquivo", v: "", create: true, dir };
+  }
+  copy(i) {
+    const k = this.entries()[i];
+    this.clip = { name: k.split("/").pop(), v: this.load(this.drive)[k] };
+    this.status = "copiado";
+  }
+  paste() {
+    const fs = this.load(this.drive);
+    let name = this.clip.name;
+    while (fs[this.path + name] !== undefined) name = "copia " + name;
+    fs[this.path + name] = this.clip.v;
+    this.store(this.drive, fs);
+  }
+  del(i) {
+    const k = this.entries()[i], fs = this.load(this.drive);
+    if (!k) return;
+    if (this.skin.win && !this.drive && k.startsWith("Windows/") && this.reg()["HKLM/System/ProtegerWindows"] !== "0") { this.status = "pasta do sistema protegida"; return; }
+    if (Object.keys(fs).some(x => (x === k || (k.endsWith("/") && x.startsWith(k))) && this.locked(x))) return;
+    for (const x in fs) if (x === k || (k.endsWith("/") && x.startsWith(k))) delete fs[x];
+    this.store(this.drive, fs); this.refresh();
+  }
+  regEdit(i) { const [k, v] = Object.entries(this.reg())[i]; this.edit = { k, v, reg: true }; }
+  renameDisk() {
+    const id = "disk" + this.drive;
+    const d = system32.list_disks()[this.drive];
+    this.status = ""; this.out = "";
+    this.edit = { k: id, v: d[2] ? d[0] : "", disk: true };
+  }
+  done() {
+    if (this.edit.create) {
+      const { v, dir } = this.edit, name = v.replace(/[\n\/\\]/g, "").replace(/^[_.]+/, "").trim();
+      if (!name) { this.status = "digite um nome"; return; }
+      const fs = this.load(this.drive), k = this.path + name + (dir ? "/" : "");
+      if (fs[this.path + name] !== undefined || fs[this.path + name + "/"] !== undefined) { this.status = "já existe"; return; }
+      fs[k] = "";
+      if (this.store(this.drive, fs)) { this.status = "criado"; this.edit = dir ? null : { k, v: "" }; if (this.edit && !this.loadEdit()) this.edit = null; }
+      return;
+    }
+    if (this.edit.rename) { this.rename(this.edit.rename, this.edit.v); return; }
+    if (!this.edit.reg && !this.edit.disk && this.locked(this.edit.k)) return;
+    if (this.edit.disk) {
+      system32.rename_disk(this.edit.k, this.edit.v.replace(/\n/g, ""));
+      this.edit = null;
+      return;
+    }
+    const e = this.edit, drive = e.reg ? 0 : this.drive, fs = this.load(drive);
+    if (e.reg) fs[this.regFile] = JSON.stringify({ ...this.reg(), [e.k]: e.v });
+    else fs[e.k] = e.v;
+    if (this.store(drive, fs)) { this.status = "salvo"; this.refresh(); }
+  }
+  cancel() { this.edit = null; this.status = ""; this.out = ""; }
+  save() {
+    const fs = this.load(0);
+    fs[this.notes] = this.note;
+    if (this.store(0, fs)) this.status = "salvo";
+  }
+  paper() {
+    const fs = this.load(0), w = String((this.wall + 1) % 3);
+    if (this.skin.win) fs[this.regFile] = JSON.stringify({ ...this.reg(), "HKCU/Desktop/Wallpaper": w });
+    else fs._wall = w;
+    this.store(0, fs); this.refresh();
+  }
+  install(id) {
+    const fs = this.load(0);
+    fs[this.dir + id + ".app"] = this.catalog[id];
+    this.status = "";
+    this.store(0, fs); this.refresh();
+  }
+  uninstall(id) {
+    const fs = this.load(0);
+    delete fs[this.dir + id + ".app"];
+    this.store(0, fs); this.refresh();
+  }
+  run(code, args = [], nome = "app") {
+    this.out = "";
+    const id = this.nid = (this.nid || 100) + 1;
+    try { system32.execute("const args = " + JSON.stringify(args) + ";\n" + code, { id, props: { nome, uid: 10000 + id, gid: 10000 + id } }); }
+    catch (e) { this.out = "erro: " + e.message; }
+  }
+  runApp() { const n = this.app.slice(2); this.run(this.load(0)[this.dir + n + ".app"], [], n); }
+  runFile() { this.run(this.edit.v, [], this.edit.k.split("/").pop()); }
+  syscall(name, args, id) {
+    const [a = "", b = ""] = args.map(String), win = this.skin.win;
+    const path = a.split("\\").join("/").replace(/^([a-z]:)?\/+/i, "");
+    const fs = this.load(0) || {};
+    const put = () => { const ok = this.store(0, fs); this.refresh(); return ok; };
+    const print = t => { this.out = (this.out ? this.out + "\n" : "") + t; this.out = this.out.slice(-500); return true; };
+    if (name === "PRINT") return print(a);
+    if (name === "READ_FILE") return fs[path] ?? null;
+    if (name === "WRITE_FILE") { fs[path] = b; return put(); }
+    if (name === (win ? "DELETE_FILE" : "UNLINK")) { const had = path in fs; delete fs[path]; return had && put(); }
+    if (name === (win ? "FIND_FILES" : "LIST_DIR")) {
+      const p = path && !path.endsWith("/") ? path + "/" : path;
+      return Object.keys(fs).filter(k => k[0] !== "_" && k !== p && k.startsWith(p) && !k.slice(p.length, -1).includes("/")).map(k => k.slice(p.length));
+    }
+    if (name === "DOWNLOAD") { system32.download(a, this.bytesOf(b)); return true; }
+    if (win) {
+      if (name === "MESSAGE_BOX") return print("[ " + a + " ]");
+      if (name === "GET_TICK_COUNT") return Date.now() - this.boot;
+      if (name === "REG_READ") return this.reg()[path] ?? this.reg()[a] ?? null;
+      if (name === "REG_WRITE" || name === "REG_DELETE") {
+        const r = this.reg();
+        if (name === "REG_WRITE") r[a] = b; else delete r[a];
+        fs[this.regFile] = JSON.stringify(r); return put();
+      }
+    } else {
+      if (name === "MKDIR") { fs[path.replace(/\/?$/, "/")] = ""; return put(); }
+      if (name === "UNAME") return "Linux " + this.skin.distro;
+      if (name === "GETPID") return id;
+      if (name === "TIME") return Math.floor(Date.now() / 1000);
+      if (name === "RENAME_DISK") { system32.rename_disk(a, b); return true; }
+    }
+    throw new Error("syscall desconhecida: " + name);
+  }
+
+  findDisk(t) {
+    t = t.replace("/dev/", "");
+    const m = t.match(/^(?:sd([a-p])|([c-r]):)$/i);
+    if (m) { const n = m[1] ? m[1].charCodeAt(0) - 97 : m[2].toUpperCase().charCodeAt(0) - 67; return system32.get_disk(n) ? n : -1; }
+    return system32.list_disks().findIndex(d => d[0] === t);
+  }
+
+  more(c, a, line, fs, k, save) {
+    const win = this.skin.win, args = a.split(/\s+/), file = fs[k];
+    const text = file?.startsWith("data:") ? "" : file;
+    const files = Object.keys(fs).filter(x => x[0] !== "_");
+    const none = "arquivo não encontrado";
+    if (c === "pwd") return this.label(this.drive) + this.path;
+    if (c === "date") return new Date().toLocaleString("pt-BR");
+    if (c === "whoami") return win ? this.reg()["HKLM/System/NomeComputador"] + "\\user" : "user";
+    if (c === "hostname") return win ? this.reg()["HKLM/System/NomeComputador"] : fs.__host || this.skin.distro;
+    if (c === "history") return this.history.slice(-10).join("\n");
+    if (c === "free") return "RAM total: " + system32.ram.size() + " B";
+    if (c === "df") return system32.list_disks().map(d => {
+      const f = this.load(d[1]);
+      return this.label(d[1]) + "  " + (f ? new TextEncoder().encode(JSON.stringify(f)).length : "?") + " / " + system32.get_disk(d[1]).storage_size() + " B";
+    }).join("\n");
+    if (c === "du") return files.filter(x => x.startsWith(this.path)).map(x => fs[x].length + "\t" + x).join("\n");
+    if (c === "tasklist" && win) return "kernel.exe  0\nexplorer.exe  1" + (this.app ? "\n" + this.app + ".exe  2" : "");
+    if (c === "cp" || c === "mv") {
+      const from = this.resolve(args[0] || ""), to = args[1] && this.resolve(args[1]);
+      if (fs[from] === undefined || !to) return "uso: " + c + " ORIGEM DESTINO";
+      const dest = fs[to + "/"] !== undefined ? to + "/" + from.split("/").pop() : to;
+      if (dest !== from) { fs[dest] = fs[from]; if (c === "mv") delete fs[from]; save(); }
+      return "";
+    }
+    if (c === "head" || c === "tail") return text === undefined ? none : (c === "head" ? text.split("\n").slice(0, 5) : text.split("\n").slice(-5)).join("\n");
+    if (c === "wc") return text === undefined ? none : text.split("\n").length + " linhas, " + text.split(/\s+/).filter(Boolean).length + " palavras, " + text.length + " caracteres";
+    if (c === "grep") {
+      const word = args[0].replace(/"/g, ""), f = args[1] && fs[this.resolve(args[1])];
+      if (args[1]) return f === undefined ? none : f.split("\n").filter(l => l.includes(word)).join("\n");
+      return files.filter(x => x.includes(word)).join("\n");
+    }
+    if (c === "find" && !win) return files.filter(x => x.startsWith(this.path) && x.includes(a)).join("\n");
+    if (c === "download") return file === undefined || !k ? none : (system32.download(k.split("/").pop(), this.bytesOf(file)), "download iniciado");
+    if (c === "e2label") {
+      const [, dev, ...name] = line.split(/\s+/), n = dev ? this.findDisk(dev) : -1;
+      if (n < 0) return "uso: " + (win ? "label D: NOME" : "e2label sdb NOME");
+      if (name.length) system32.rename_disk("disk" + n, name.join(" ").replace(/[\/\\]/g, ""));
+      const d = system32.list_disks()[n];
+      return "disco: " + d[0];
+    }
+    if (c === "reg" && win) {
+      const [op, key, ...v] = args;
+      if (op === "query") return Object.entries(this.reg()).filter(([x]) => x.startsWith(key || "")).map(([x, y]) => x + " = " + y).join("\n");
+      if (op === "add" && key) { this.syscall("REG_WRITE", [key, v.join(" ")]); Object.assign(fs, this.load(0)); return "ok"; }
+      if (op === "delete" && key) { this.syscall("REG_DELETE", [key]); return "ok"; }
+      return "reg query|add|delete CHAVE [VALOR]";
+    }
+  }
+
+  rebuild() {
+    const fs = this.load(0), seen = new Set(), pkgs = [];
+    let host = "nixos", wall = 0;
+    const read = f => {
+      if (seen.has(f)) return;
+      seen.add(f);
+      if (fs[f] === undefined) throw new Error("arquivo não existe: " + f);
+      const t = fs[f].replace(/#.*/g, "");
+      if (t.split("{").length !== t.split("}").length || t.split("[").length !== t.split("]").length) throw new Error("erro de sintaxe em " + f);
+      for (const i of (t.match(/imports\s*=\s*\[([^\]]*)\]/)?.[1] || "").split(/\s+/).filter(Boolean)) read("etc/nixos/" + i.replace("./", ""));
+      for (const m of t.matchAll(/systemPackages\s*=\s*(?:with\s+pkgs\s*;\s*)?\[([^\]]*)\]/g))
+        pkgs.push(...m[1].split(/\s+/).filter(Boolean).map(p => p.replace("pkgs.", "")));
+      host = t.match(/hostName\s*=\s*"([^"]*)"/)?.[1] ?? host;
+      wall = t.match(/desktop\.wallpaper\s*=\s*(\d)/)?.[1] ?? wall;
+    };
+    read("etc/nixos/configuration.nix");
+    const bad = pkgs.find(p => !this.catalog.hasOwnProperty(p));
+    if (bad) throw new Error("pacote desconhecido: " + bad);
+    for (const id in this.catalog) pkgs.includes(id) ? this.install(id) : this.uninstall(id);
+    const now = this.load(0);
+    now.__host = host; now._wall = String(wall);
+    this.store(0, now); this.refresh();
+  }
+
+  isImage(v) { return /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]*$/.test(v || ""); }
+  fileName(k) {
+    const n = k.slice(this.path.length);
+    return this.skin.win && this.reg()["HKCU/Explorer/MostrarExtensoes"] === "0" ? n.replace(/(.)\.\w+$/, "$1") : n;
+  }
+  bytesOf(v) {
+    return /^data:[^,]*;base64,/.test(v) ? Uint8Array.from(atob(v.slice(v.indexOf(",") + 1)), c => c.charCodeAt(0)) : new TextEncoder().encode(v);
+  }
+  download(i) {
+    const k = this.entries()[i];
+    if (k) system32.download(k.split("/").pop(), this.bytesOf(this.load(this.drive)[k]));
+  }
+
+  images() {
+    return system32.list_disks().flatMap(d => Object.entries(this.load(d[1]) || {})
+      .filter(([, v]) => this.isImage(v)).map(([k, v]) => ({ id: d[1] + ":" + k, k, v, disk: d[1] })));
+  }
+  gallery() {
+    const all = this.images(), i = all.findIndex(x => x.id === this.view_img), img = all[i];
+    if (!all.length) return "<p>Nenhuma imagem (png, jpg, webp). Use Enviar arquivo.</p>";
+    if (!img) return all.map((x, n) => this.btn(`showImg(${n})`, this.esc(this.label(x.disk) + x.k))).join("");
+    const src = this.imgData(img);
+    if (src === null) return `<p>Memória insuficiente: a imagem precisa de ${img.v.length} bytes de RAM.</p>${this.btn("showImg(-1)", "Lista")}`;
+    return `<div>${this.btn(`showImg(${(i + all.length - 1) % all.length})`, "◀")}${this.btn("showImg(-1)", "Lista")}${this.btn(`showImg(${(i + 1) % all.length})`, "▶")} ${this.esc(img.k)}</div>
+      <div style="height:75%;min-height:140px;background:#000 url(${src}) center/contain no-repeat"></div>`;
+  }
+  showImg(n) { this.view_img = this.images()[n]?.id || null; }
+
+  fileupload(file_name, content, target_disk) {
+    const n = target_disk.number, fs = this.load(n);
+    if (!fs) { this.status = "disco não formatado"; return; }
+    let name = file_name.replace(/[\/\\\n]/g, "").replace(/^[_.]+/, "") || "arquivo";
+    while (fs[name] !== undefined) name = "copia " + name;
+    const hex = [...content.subarray(0, 12)].map(x => x.toString(16).padStart(2, "0")).join("");
+    let mime = hex.startsWith("89504e47") ? "image/png" : hex.startsWith("ffd8ff") ? "image/jpeg"
+      : /^52494646.{8}57454250/.test(hex) ? "image/webp" : null, value;
+    if (!mime) try {
+      value = new TextDecoder("utf-8", { fatal: true }).decode(content);
+      if (value.includes("\0") || value.startsWith("data:")) throw 0;
+    } catch { mime = "application/octet-stream"; }
+    if (mime) {
+      let bin = "";
+      for (let i = 0; i < content.length; i += 8192) bin += String.fromCharCode(...content.subarray(i, i + 8192));
+      value = "data:" + mime + ";base64," + btoa(bin);
+    }
+    fs[name] = value;
+    this.status = this.store(n, fs) ? "recebido: " + name : "disco cheio";
+    this.out = this.status;
+  }
+}
+</script>
+
+<script type="text/plain" id="extKernel">
+// EXT1: janelas, usuários, permissões, memória, bibliotecas e serviços
+class Kernel extends FS {
+  programa_has_input = true;
+  init() {
+    this.wins = {}; this.procs = {}; this.blocks = []; this.organize = false; this.moving = null; this.svc = {}; this.nid = 100; this.as = null;
+    const win = this.skin.win;
+    this.user = "user";
+    this.libDir = win ? "Windows/System32/" : "lib/";
+    this.ext = win ? ".dll" : ".so";
+    Object.assign(this.catalog, {
+      contador: `const gui = await syscall("import_dl", "${win ? "gdi32" : "libgtk"}");
+const w = await syscall("create_window", "Contador");
+const p = await syscall("alloc", 8);
+let n = 0, ev;
+do {
+  if (ev === "mais") n++;
+  await syscall("ram_write", p, String(n));
+  await syscall("set_window", w, "<h1>" + n + "</h1>" + gui.button("+1", "mais"));
+  while (!(ev = await syscall("get_event", w))) await new Promise(r => setTimeout(r, 100));
+} while (ev !== "close");
+await syscall("free", p);`,
+      digitar: `const w = await syscall("create_window", "Digitar");
+let t = "";
+while (await syscall("get_event", w) !== "close") {
+  for (const e of await input_buffer() || []) {
+    if (e.type !== "keydown") continue;
+    if (e.key === "Backspace") t = t.slice(0, -1); else if (e.key.length === 1) t += e.key;
+  }
+  await syscall("set_window", w, "<p>Use Teclado:</p><h3>" + t.replace(/</g, "&lt;") + "</h3>");
+  await new Promise(r => setTimeout(r, 100));
+}`
+    });
+    if (win) this.catalog.pergunta = `const r = await syscall("message_box", "Gostou dos pop-ups?", "Pergunta", ["Sim", "Não"], "question");\nawait syscall("print", "resposta: " + r);`;
+    this.sys = true;
+    super.init();
+    const fs = this.load(0);
+    if (win) {
+      fs["Windows/users"] ??= "Administrador:admin\nuser:user";
+      for (const n of ["msvcrt", "gdi32"]) fs[this.libDir + n + this.ext] ??= this.repo()[n];
+      fs["Windows/Services/monitor.js"] ??= `const p = await syscall("alloc", 16);
+for (let i = 1; ; i++) {
+  await syscall("ram_write", p, String(i));
+  await syscall("service_log", "ativo há " + i + " s");
+  await new Promise(r => setTimeout(r, 1000));
+}`;
+      const loop = (body, ms) => `for (;;) {\n${body}\n  await new Promise(r => setTimeout(r, ${ms}));\n}`;
+      const svc = (n, code) => fs["Windows/Services/" + n + ".js"] ??= code;
+      svc("relogio", loop(`  await syscall("service_log", new Date().toLocaleTimeString("pt-BR"));`, 1000));
+      svc("disco", loop(`  const itens = await syscall("find_files", "");\n  await syscall("service_log", itens.length + " itens na raiz");`, 5000));
+      svc("eventlog", loop(`  const antes = await syscall("read_file", "Windows/system.log") || "";\n  const linhas = [...antes.split("\\n").filter(Boolean), new Date().toLocaleString("pt-BR") + " sistema ativo"].slice(-20);\n  await syscall("write_file", "Windows/system.log", linhas.join("\\n"));\n  await syscall("service_log", linhas.length + " eventos");`, 10000));
+      svc("update", `for (let p = 0; p <= 100; p += 10) {\n  await syscall("service_log", "baixando " + p + "%");\n  await new Promise(r => setTimeout(r, 800));\n}\nawait syscall("service_log", "atualizado");\nawait new Promise(() => {});`);
+      fs[this.regFile] = JSON.stringify({ "HKLM/System/MemoriaServicos": "20", "HKLM/Services/monitor": "auto", "HKLM/Services/relogio": "auto", "HKLM/Services/disco": "auto", "HKLM/Services/eventlog": "auto", "HKLM/Services/update": "off", ...this.reg() });
+    } else {
+      fs["etc/passwd"] ??= "root:0:0\nuser:1000:1000";
+      for (const n of ["libc", "libgtk"]) fs[this.libDir + n + this.ext] ??= this.repo()[n];
+    }
+    this.store(0, fs);
+    this.sys = false;
+    this.refresh();
+    if (win) for (const [k, v] of Object.entries(this.reg()))
+      if (k.startsWith("HKLM/Services/") && v === "auto") this.startService(k.slice(14));
+  }
+
+  repo() {
+    const button = 'static button(label, ev) { return "<button onclick=\\"ui(\'" + ev + "\')\\">" + label + "</button>"; }';
+    return this.skin.win ? {
+      msvcrt: "class msvcrt { static rand(n) { return Math.random() * n | 0; } static upper(t) { return t.toUpperCase(); } }",
+      gdi32: "class gdi32 { " + button + " }",
+      winhttp: "class winhttp { static url(h, p) { return 'https://' + h + '/' + p; } }"
+    } : {
+      libc: "class libc { static rand(n) { return Math.random() * n | 0; } static strlen(t) { return t.length; } }",
+      libgtk: "class libgtk { " + button + " }",
+      libm: "class libm { static sqrt(x) { return Math.sqrt(x); } static pow(a, b) { return a ** b; } }"
+    };
+  }
+
+  // ---------- usuários e permissões ----------
+  actor() { return this.as || this.user; }
+  users() {
+    const f = (this.load(0) || {})[this.skin.win ? "Windows/users" : "etc/passwd"] || "";
+    return Object.fromEntries(f.split("\n").filter(Boolean).map(l => { const [n, a, g] = l.split(":"); return [n, this.skin.win ? { admin: a === "admin" } : { uid: +a, gid: +g }]; }));
+  }
+  isAdmin() {
+    const a = this.actor(), u = this.users()[a];
+    return a === "SYSTEM" || (this.skin.win ? !!u?.admin : u?.uid === 0);
+  }
+  deny() { this.denied = true; this.status = "acesso negado"; return false; }
+  perms(fs) { try { return JSON.parse(fs?.__perm || "{}"); } catch { return {}; } }
+  can(n, k, what, fs = this.load(n)) {
+    if (this.isAdmin()) return true;
+    const e = this.perms(fs)[k], a = this.actor();
+    if (!e) return what === "r" || n > 0 || k === this.regFile || !/^(etc|usr|lib|Windows|Program Files)\//.test(k);
+    if (this.skin.win) return e.o === a || (e.acl?.[a] ?? "r").includes(what);
+    const u = this.users()[a] || {}, digit = +(e.m || "644")[u.uid === e.u ? 0 : u.gid === e.g ? 1 : 2];
+    return !!(digit & { r: 4, w: 2, x: 1 }[what]);
+  }
+  store(n, fs) {
+    if (!this.sys) {
+      const old = this.load(n) || {}, p = this.perms(fs), a = this.actor();
+      for (const k of new Set([...Object.keys(old), ...Object.keys(fs)])) {
+        if (k[0] === "_" || old[k] === fs[k]) continue;
+        if (!this.can(n, k, "w", old)) return this.deny();
+        if (n === 0 && k === this.regFile && !this.isAdmin()) {
+          const x = JSON.parse(old[k] || "{}"), y = JSON.parse(fs[k] || "{}");
+          if (Object.keys({ ...x, ...y }).some(key => key.startsWith("HKLM") && x[key] !== y[key])) return this.deny();
+        }
+        if (fs[k] === undefined) delete p[k];
+        else if (old[k] === undefined) p[k] = this.skin.win ? { o: a } : { u: this.users()[a]?.uid ?? 0, g: this.users()[a]?.gid ?? 0, m: "644" };
+      }
+      fs.__perm = JSON.stringify(p);
+    }
+    return super.store(n, fs);
+  }
+  asSystem(fn) { const before = this.sys; this.sys = true; try { return fn(); } finally { this.sys = before; } }
+  install(id) { return this.isAdmin() ? this.asSystem(() => super.install(id)) : this.deny(); }
+  uninstall(id) { return this.isAdmin() ? this.asSystem(() => super.uninstall(id)) : this.deny(); }
+  format() { this.isAdmin() ? super.format() : this.deny(); }
+  renameDisk() { this.isAdmin() ? super.renameDisk() : this.deny(); }
+  allowed(i) { const k = this.entries()[i]; return k && (k.endsWith("/") || this.can(this.drive, k, "r")) || this.deny(); }
+  pick(i) { if (this.allowed(i)) super.pick(i); }
+  copy(i) { if (this.allowed(i)) super.copy(i); }
+  download(i) { if (this.allowed(i)) super.download(i); }
+  images() { return super.images().filter(x => this.can(x.disk, x.k, "r")); }
+  lockButtons() { return Object.keys(this.users()).map(n => this.btn(`login('${n}')`, "👤 " + n)).join(""); }
+  login(n) { if (this.users()[n]) { this.user = n; this.unlock(); } }
+  logoff() { for (const w in this.wins) this.closeWin(w); this.app = null; this.menu = false; this.view = "lock"; this.organize = false; this.moving = null; }
+
+  // ---------- acesso ----------
+  accessView(k) {
+    const e = this.perms(this.load(this.drive))[k] || {};
+    if (!this.skin.win) return `<p>Permissão atual: ${e.m || "644"} (dono uid ${e.u ?? 0})</p>`
+      + ["600", "644", "666", "755", "777"].map(m => this.btn(`setMode('${m}')`, m)).join("");
+    const owner = e.o || "Administrador";
+    return `<p>Dono: ${this.esc(owner)}</p>` + Object.keys(this.users()).filter(n => n !== owner).map(n => {
+      const r = e.acl?.[n] ?? "r";
+      return `<div>${this.esc(n)}: ${this.btn(`cycleAccess('${n}')`, r.includes("w") ? "ler e alterar" : r ? "só ler" : "sem acesso")}</div>`;
+    }).join("");
+  }
+  setMode(m) { this.status = this.chmod(m, this.sel, this.drive) ? "permissão alterada" : "acesso negado"; }
+  cycleAccess(n) {
+    const fs = this.load(this.drive), p = this.perms(fs), e = p[this.sel] || { o: "Administrador" };
+    if (!this.isAdmin() && e.o !== this.actor()) { this.status = "acesso negado"; return; }
+    const r = e.acl?.[n] ?? "r";
+    p[this.sel] = { ...e, acl: { ...e.acl, [n]: r.includes("w") ? "" : r ? "rw" : "r" } };
+    fs.__perm = JSON.stringify(p); this.asSystem(() => this.store(this.drive, fs));
+  }
+  rename(old, value) {
+    const before = this.perms(this.load(this.drive));
+    if (!super.rename(old, value)) return false;
+    const fs = this.load(this.drive), p = this.perms(fs);
+    for (const k in before) if (k === old || (old.endsWith("/") && k.startsWith(old))) { p[this.sel + k.slice(old.length)] = before[k]; delete p[k]; }
+    fs.__perm = JSON.stringify(p); this.asSystem(() => this.store(this.drive, fs));
+    const all = this.allDesks();
+    for (const c of Object.values(all)) for (const it of Object.values(c))
+      if (it[0] === "f" && it[1] === this.drive && (it[2] === old || (old.endsWith("/") && it[2].startsWith(old)))) it[2] = this.sel + it[2].slice(old.length);
+    const root = this.load(0); root.__desk = JSON.stringify(all); this.asSystem(() => this.store(0, root));
+    return true;
+  }
+
+  // ---------- RAM (só Windows) ----------
+  hold(tag, text) {
+    this.mem ??= {};
+    const data = new TextEncoder().encode(text), old = this.mem[tag], saved = this.blocks;
+    this.blocks = saved.filter(x => x.id !== tag);
+    const a = this.alloc(Math.max(1, data.length), tag);
+    if (a === null) { this.blocks = saved; return false; }
+    if (old) { system32.ram.write(old.a, new Uint8Array(old.n)); system32.ram.write(a, new Uint8Array(data.length)); }
+    system32.ram.write(a, data);
+    this.mem[tag] = { a, n: data.length };
+    return true;
+  }
+  held(tag) { const m = this.mem?.[tag]; return m ? new TextDecoder().decode(system32.ram.read(m.a, m.n)) : ""; }
+  release(tag) {
+    const m = this.mem?.[tag];
+    if (!m) return;
+    system32.ram.write(m.a, new Uint8Array(m.n));
+    this.blocks = this.blocks.filter(x => x.id !== tag);
+    delete this.mem[tag];
+  }
+  back_ram(obj, key, tag) {
+    if (!this.hold(tag, obj[key])) { this.status = "memória insuficiente"; return false; }
+    Object.defineProperty(obj, key, { configurable: true, enumerable: true, get: () => this.held(tag),
+      set: t => { if (!this.hold(tag, t)) this.status = "memória insuficiente"; } });
+    return true;
+  }
+  loadEdit() {
+    if (!this.skin.win) return true;
+    this.release("edit");
+    if (!this.back_ram(this.edit, "v", "edit")) return false;
+    return this.edit.ram = true;
+  }
+  imgData(img) {
+    if (!this.skin.win) return img.v;
+    if (this.mem?.img?.key !== img.id) {
+      this.release("img");
+      if (!this.hold("img", img.v)) return null;
+      this.mem.img.key = img.id;
+    }
+    return this.held("img");
+  }
+  codeFromRam(code, id) {
+    if (!this.skin.win) return code;
+    return this.hold("prog:" + id, code) ? this.held("prog:" + id) : null;
+  }
+  gc() {
+    if (!this.skin.win || !this.mem) return;
+    if (this.edit?.ram && this.app !== "arq") this.edit = null;
+    if (!this.edit?.ram) this.release("edit");
+    if (this.app !== "fotos" || this.view_img !== this.mem.img?.key) this.release("img");
+    const alive = system32.ps_programs().map(p => p[0]);
+    for (const t in this.mem) if (t.startsWith("prog:") && !alive.includes(Number(t.slice(5)))) this.release(t);
+  }
+  frame() {
+    if (this.skin.win) {
+      if (this.app === "notas" && !this.mem?.note) this.back_ram(this, "note", "note");
+      else if (this.app !== "notas" && this.mem?.note) {
+        Object.defineProperty(this, "note", { configurable: true, enumerable: true, writable: true, value: (this.load(0) || {})[this.notes] || "" });
+        this.release("note");
+      }
+    }
+    this.gc();
+    super.frame();
+  }
+
+  // ---------- pop-ups (só Windows) ----------
+  popup(text, title, buttons, id, type) {
+    this.pops ??= [];
+    if (this.pops.length >= 10) return null;
+    const list = Array.isArray(buttons) && buttons.length ? buttons.slice(0, 4).map(String) : ["OK"];
+    const icon = { info: "ℹ️", question: "❓", warning: "⚠️", error: "❌" }[type] || "";
+    const p = { n: ++this.nid, id, icon, text: String(text ?? "").slice(0, 500), title: String(title ?? "Aviso").slice(0, 60), list };
+    this.pops.push(p);
+    return this.procs[id]?.async ? new Promise(ok => { p.done = ok; }) : true;
+  }
+  answer(n, i) {
+    const p = this.pops?.find(x => x.n === n);
+    if (!p) return;
+    this.pops = this.pops.filter(x => x !== p);
+    p.done?.(p.list[i] ?? "close");
+  }
+  overlay() {
+    const p = this.skin.win && this.view !== "boot" && this.pops?.[0];
+    if (!p) return "";
+    const b = (a, t) => this.btn(a, t, "background:#2563eb");
+    return `<div style="position:absolute;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:12px">
+      <div style="background:#f3f4f6;color:#111;min-width:220px;max-width:100%;max-height:100%;overflow:auto;border:1px solid #2563eb;border-radius:${this.skin.radius / 2}px">
+      <div style="display:flex;justify-content:space-between;align-items:center;background:#fff;padding:2px 8px"><b>${this.esc(p.title)}</b>${b(`answer(${p.n}, -1)`, "✕")}</div>
+      <div style="display:flex;align-items:center;gap:10px;padding:0 12px"><span style="font-size:32px">${p.icon}</span><p style="white-space:pre-wrap">${this.esc(p.text)}</p></div>
+      <div style="text-align:right;padding:6px">${p.list.map((t, i) => b(`answer(${p.n}, ${i})`, this.esc(t))).join("")}</div></div></div>`;
+  }
+
+  // ---------- área de trabalho e menu Iniciar (só Windows) ----------
+  allDesks() { try { return JSON.parse((this.load(0) || {}).__desk || "{}"); } catch { return {}; } }
+  cells() { return this.allDesks()[this.user] || {}; }
+  saveCells(c) {
+    const fs = this.load(0);
+    fs.__desk = JSON.stringify({ ...this.allDesks(), [this.user]: c });
+    this.asSystem(() => this.store(0, fs));
+  }
+  // item: ["a", id do app] ou ["f", disco, caminho]
+  look([type, x, k]) {
+    if (type === "a") {
+      const label = this.apps[x], i = label?.indexOf(" ");
+      return label && { icon: label.slice(0, i), name: label.slice(i + 1) };
+    }
+    const v = this.load(x)?.[k];
+    if (v === undefined) return null;
+    const icon = k.endsWith("/") ? "📁" : this.isImage(v) ? "🖼️" : k.endsWith(".app") ? "⚙️" : "📄";
+    return { icon, name: this.esc(k.replace(/\/$/, "").split("/").pop()) };
+  }
+  desktop() {
+    if (!this.skin.win) return null;
+    const c = this.cells(), edit = this.organize;
+    const grid = Array.from({ length: 30 }, (_, i) => {
+      const t = c[i] && this.look(c[i]);
+      const bg = this.moving === i ? "#2563eb99" : "transparent";
+      const inner = t ? `<div style="font-size:30px">${t.icon}</div><div style="font-size:12px;overflow:hidden">${t.name}</div>` : "";
+      return t || edit
+        ? `<button onclick="tapCell(${i})" style="min-width:0;min-height:62px;color:#fff;background:${bg};border:${edit ? "1px dashed #fff8" : "0"};text-shadow:0 1px 2px #000">${inner}</button>`
+        : `<div style="min-height:62px"></div>`;
+    }).join("");
+    const bar = edit ? `<div>${this.moving === null ? "Toque num item" : "Toque no novo lugar"} ${this.moving === null ? "" : this.btn("unpin()", "Remover")}${this.btn("doneDesk()", "Concluir")}</div>` : "";
+    return `${bar}<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:2px;padding:4px">${grid}</div>`;
+  }
+  tapCell(i) {
+    const c = this.cells();
+    if (!this.organize) return this.openItem(c[i]);
+    if (this.moving === null) { if (c[i]) this.moving = i; return; }
+    const from = c[this.moving], to = c[i];
+    c[i] = from;
+    if (to) c[this.moving] = to; else if (i !== this.moving) delete c[this.moving];
+    this.moving = null; this.saveCells(c);
+  }
+  openItem(item) {
+    if (!item) return;
+    const [type, x, k] = item;
+    if (type === "a") return this.open(x);
+    this.open("arq"); this.drive = x;
+    const dir = k.endsWith("/");
+    this.path = dir ? k : k.replace(/[^/]*$/, "");
+    if (!dir) this.pick(this.entries().indexOf(k));
+  }
+  pin(item) {
+    const c = this.cells(), key = JSON.stringify(item);
+    let i = Object.keys(c).find(n => JSON.stringify(c[n]) === key);
+    if (i === undefined) {
+      i = 0;
+      while (i < 30 && c[i] && this.look(c[i])) i++;
+      if (i === 30) { this.popup("A área de trabalho está cheia.", "Aviso", null, 0, "warning"); return; }
+      c[i] = item; this.saveCells(c);
+    }
+    this.close(); this.organize = true; this.moving = Number(i);
+  }
+  pinApp(n) { this.pin(["a", Object.keys(this.apps)[n]]); }
+  pinSel() { this.pin(["f", this.drive, this.sel]); }
+  unpin() { const c = this.cells(); delete c[this.moving]; this.moving = null; this.saveCells(c); }
+  organizeDesk() { this.close(); this.organize = true; this.moving = null; }
+  doneDesk() { this.organize = false; this.moving = null; }
+  startMenu(power) {
+    if (!this.skin.win) return null;
+    const apps = Object.entries(this.apps).map(([id, label], n) => `<div style="display:flex">${this.btn(`open('${id}')`, label, "flex:1;text-align:left;background:transparent")}${id.startsWith("win:") ? "" : this.btn(`pinApp(${n})`, "📌")}</div>`).join("");
+    const max = Math.max(150, system32.screen_size().height - 70);
+    return `<div style="position:relative;height:0"><div style="position:absolute;left:0;bottom:0;width:260px;max-width:100%;max-height:${max}px;overflow:auto;background:${this.skin.bar};padding:6px;border-radius:${this.skin.radius}px ${this.skin.radius}px 0 0">
+      <b>👤 ${this.esc(this.user)}</b>${apps}<div>${this.btn("organizeDesk()", "Organizar área de trabalho")}${this.btn("logoff()", "Sair")}${power}</div></div></div>`;
+  }
+
+  // ---------- janelas ----------
+  ui(ev) { this.wins[this.app?.slice(4)]?.events.push(String(ev)); }
+  closeWin(w) {
+    delete this.wins[w]; delete this.apps["win:" + w];
+    if (this.app === "win:" + w) this.app = null;
+  }
+  close() { if (this.app?.startsWith("win:")) this.closeWin(this.app.slice(4)); super.close(); }
+  content() {
+    if (this.app === "tarefas") return this.taskList().map(x => `<div>${this.esc(x.text)} ${x.id === undefined ? "" : this.btn(`killTask(${x.id})`, "Finalizar")}</div>`).join("") || "<p>Nenhum programa em execução.</p>";
+    if (this.app?.startsWith("win:")) return this.wins[this.app.slice(4)]?.html || "";
+    if (this.app === "sobre") return super.content() + `<p>Usuário: ${this.esc(this.user)}</p>${this.btn("logoff()", "Trocar usuário")}`;
+    return super.content();
+  }
+
+  // ---------- programas, serviços e memória ----------
+  propsFor(nome, user) {
+    const u = this.users()[user];
+    return this.skin.win ? { nome, "permissão": user === "SYSTEM" ? "SYSTEM" : u?.admin ? "admin" : "usuário" } : { nome, uid: u?.uid, gid: u?.gid };
+  }
+  // as permissões do processo vêm das propriedades dele
+  effective(id) {
+    const user = this.procs[id].user, users = this.users();
+    if (!this.skin.win) {
+      const uid = system32.get_prop(id, "uid");
+      return uid === undefined ? user : Object.keys(users).find(n => users[n].uid === uid) || "?";
+    }
+    const perm = system32.get_prop(id, "permissão"), admin = users[user]?.admin;
+    if (perm === undefined) return user;
+    return perm === "admin" || perm === "SYSTEM" ? (admin ? user : "SYSTEM") : (admin ? "user" : user);
+  }
+  program_killed(id) {
+    this.blocks = this.blocks.filter(b => b.id !== id);
+    this.pops = this.pops?.filter(p => p.id !== id);
+    for (const w in this.wins) if (this.wins[w].id === id) this.closeWin(w);
+    for (const n in this.svc) if (this.svc[n].id === id) delete this.svc[n];
+  }
+  killTask(id) {
+    const own = this.skin.win
+      ? this.procs[id]?.user === this.actor() && system32.get_prop(id, "permissão") === "usuário"
+      : system32.get_prop(id, "uid") === this.users()[this.actor()]?.uid;
+    if (!this.isAdmin() && !own) return this.deny();
+    return system32.kill_program(id);
+  }
+  taskList() {
+    return system32.ps_programs().map(([id, t, jb, p]) => ({ id, jb, text: `${p.nome ?? "?"}${this.svc[p.nome]?.id === id ? " (" + this.svc[p.nome].msg + ")" : ""} | id ${id ?? "-"} | ${t / 1000 | 0}s | jailbreak: ${jb ? "sim" : "não"} | ` + (this.skin.win ? p["permissão"] : `uid ${p.uid} gid ${p.gid}`) }));
+  }
+  refresh() { super.refresh(); if (this.skin.win) this.apps.tarefas = "📊 Gerenciador de Tarefas"; }
+  run(code, args = [], nome = "app") {
+    this.out = "";
+    const id = ++this.nid;
+    this.procs[id] = { user: this.actor(), async: /\bawait\b/.test(code) };
+    const loaded = this.codeFromRam(code, id);
+    if (loaded === null) { this.out = "erro: memória insuficiente"; return; }
+    try { system32.execute("const args = " + JSON.stringify(args) + ";\n" + (code = loaded), { id, mode: /\bawait\b/.test(code) ? "async" : "sync", props: this.propsFor(nome, this.actor()) }); }
+    catch (e) { this.out = "erro: " + e.message; }
+  }
+  startService(name) {
+    const code = this.load(0)["Windows/Services/" + name + ".js"];
+    if (code === undefined || this.svc[name]) return false;
+    const id = ++this.nid, loaded = this.codeFromRam(code, id);
+    if (loaded === null) return false;
+    this.procs[id] = { user: "SYSTEM", svc: name, async: true };
+    this.svc[name] = { id, msg: "iniciando", proc: system32.execute(loaded, { id, mode: "async", props: this.propsFor(name, "SYSTEM") }) };
+    return true;
+  }
+  stopService(name) {
+    const s = this.svc[name];
+    if (!s) return false;
+    s.proc.kill();
+    return true;
+  }
+  alloc(size, id) {
+    const total = system32.ram.size(), service = !!this.procs[id]?.svc;
+    const pct = this.skin.win ? Math.min(90, Math.max(0, parseInt(this.reg()["HKLM/System/MemoriaServicos"] ?? "20") || 0)) : 0;
+    const split = total - Math.floor(total * pct / 100);
+    let a = service && this.skin.win ? split : 0;
+    const end = service && this.skin.win ? total : split;
+    if (!Number.isInteger(size) || size < 1) return null;
+    for (const b of [...this.blocks].sort((x, y) => x.a - y.a)) if (a < b.a + b.n && a + size > b.a) a = b.a + b.n;
+    if (a + size > end) return null;
+    this.blocks.push({ a, n: size, id });
+    system32.ram.write(a, new Uint8Array(size));
+    return a;
+  }
+  owned(a, n, id) {
+    if (!this.blocks.some(b => b.id === id && a >= b.a && a + n <= b.a + b.n)) throw new Error("segmentation fault");
+  }
+
+  syscall(name, args, id) {
+    const proc = this.procs[id], before = this.as;
+    this.as = proc ? this.effective(id) : before;
+    try { return this.call(name, args, id, proc); }
+    finally { this.as = before; }
+  }
+  call(name, args, id, proc) {
+    const [a, b, c] = args, win = this.skin.win;
+    const path = String(a ?? "").split("\\").join("/").replace(/^([a-z]:)?\/+/i, "");
+    switch (name) {
+      case "IMPORT_DL": {
+        const fs = this.load(0), k = path.includes("/") ? path : this.libDir + path.replace(/\.(dll|so)$/, "") + this.ext;
+        return k.endsWith(this.ext) && fs[k] !== undefined && this.can(0, k, "r", fs) ? { __dl: fs[k] } : null;
+      }
+      case "MESSAGE_BOX": if (win) return this.popup(a, b, c, id, args[3]); break;
+      case "ALLOC": return this.alloc(a, id);
+      case "FREE": this.blocks = this.blocks.filter(x => !(x.id === id && x.a === a)); return true;
+      case "RAM_WRITE": {
+        const data = typeof b === "string" ? new TextEncoder().encode(b) : Uint8Array.from(b);
+        this.owned(a, data.length, id); system32.ram.write(a, data); return data.length;
+      }
+      case "RAM_READ": this.owned(a, b, id); return system32.ram.read(a, b);
+      case "CREATE_WINDOW": {
+        const w = ++this.nid;
+        this.wins[w] = { id, html: "", events: [] };
+        this.apps["win:" + w] = "🪟 " + this.esc(String(a ?? "App")); this.app = "win:" + w;
+        return w;
+      }
+      case "SET_WINDOW":
+        if (this.wins[a]?.id !== id) return false;
+        this.wins[a].html = String(b).slice(0, 20000).replace(/onclick\s*=\s*(?!"ui\()/gi, "data-x=");
+        return true;
+      case "GET_EVENT": return this.wins[a]?.id === id ? this.wins[a].events.shift() ?? null : "close";
+      case "CLOSE_WINDOW": if (this.wins[a]?.id === id) this.closeWin(a); return true;
+      case "SERVICE_LOG": if (proc?.svc && this.svc[proc.svc]) this.svc[proc.svc].msg = String(a); return true;
+      case "GET_USER": return this.actor();
+      case "GETUID": if (!win) return this.users()[this.actor()]?.uid; break;
+      case "GETGID": if (!win) return this.users()[this.actor()]?.gid; break;
+      case "CHMOD": if (!win) return this.chmod(String(b), path); break;
+      case "RENAME_DISK": if (!this.isAdmin()) return this.deny(); break;
+      case "READ_FILE": if (!this.can(0, path, "r")) return null; break;
+      case "WRITE_FILE": if (path.startsWith("_")) return this.deny(); break;
+    }
+    return super.syscall(name, args, id);
+  }
+  chmod(mode, file, disk = 0) {
+    const fs = this.load(disk), p = this.perms(fs), u = this.users()[this.actor()];
+    if (fs[file] === undefined || !/^[0-7]{3}$/.test(mode)) return false;
+    const e = p[file] || { u: 0, g: 0 };
+    if (!this.isAdmin() && e.u !== u?.uid) return this.deny();
+    p[file] = { ...e, m: mode }; fs.__perm = JSON.stringify(p);
+    return this.asSystem(() => this.store(disk, fs));
+  }
+
+  // ---------- terminal ----------
+  enter() {
+    const line = this.cmd.trim();
+    this.denied = false;
+    if (!this.skin.win && line.startsWith("sudo ")) {
+      if (this.user === "user" || this.users()[this.user]?.uid === 0) {
+        this.cmd = line.slice(5); this.as = "root";
+        try { super.enter(); } finally { this.as = null; }
+      } else this.lines.push("usuário sem sudo");
+      this.cmd = "";
+    } else super.enter();
+    if (this.denied) {
+      if (/^(instalado|removido|sistema reconstruído|acesso negado)$/.test(this.lines.at(-1))) this.lines.pop();
+      this.lines = [...this.lines, "acesso negado"].slice(-20);
+    }
+  }
+  more(c, a, line, fs, k, save) {
+    const win = this.skin.win, [x, y, z] = a.split(/\s+/), users = this.users();
+    if (["cat", "head", "tail", "wc", "grep", "cp", "download"].includes(c)) {
+      const file = this.resolve((c === "grep" ? y : c === "cp" ? x : a) || "");
+      if (fs[file] !== undefined && !this.can(this.drive, file, "r", fs)) return "permissão negada";
+    }
+    if (c === "help") return undefined;
+    if (win && c === "msg") return this.popup(a, "Mensagem") ? "" : "pop-ups demais";
+    if (c === "whoami") return this.actor();
+    if (c === (win ? "tasklist" : "ps")) return this.taskList().map(t => t.text).join("\n");
+    if (c === (win ? "taskkill" : "kill")) return this.killTask(Number(x)) ? "finalizado" : "processo não finalizado";
+    if (c === "lib") {
+      if (x !== "install") return "instaladas: " + Object.keys(fs).filter(f => f.endsWith(this.ext)).join(" ") + "\nrepositório: " + Object.keys(this.repo()).join(" ");
+      if (!this.isAdmin()) { this.deny(); return ""; }
+      if (!this.repo().hasOwnProperty(y)) return "biblioteca não encontrada";
+      const root = this.load(0); root[this.libDir + y + this.ext] = this.repo()[y];
+      this.asSystem(() => this.store(0, root));
+      return "instalada: " + y + this.ext;
+    }
+    const writeUsers = text => { const root = this.load(0); root[win ? "Windows/users" : "etc/passwd"] = text; this.asSystem(() => this.store(0, root)); };
+    const dump = list => Object.entries(list).map(([n, u]) => win ? n + ":" + (u.admin ? "admin" : "user") : n + ":" + u.uid + ":" + u.gid).join("\n");
+    const addUser = (n, data) => {
+      if (!this.isAdmin()) return this.deny(), "";
+      if (!/^\w{1,16}$/.test(n || "") || users[n]) return "nome inválido ou já existe";
+      writeUsers(dump({ ...users, [n]: data })); return "usuário criado: " + n;
+    };
+    const delUser = n => {
+      if (!this.isAdmin()) return this.deny(), "";
+      if (!users[n] || n === this.user || n === "root" || n === "Administrador") return "não é possível remover";
+      delete users[n]; writeUsers(dump(users)); return "removido";
+    };
+    const file = this.resolve((c === "icacls" ? x : y) || ""), perm = this.perms(fs);
+    if (win) {
+      if (c === "net" && x === "user") return !y ? dump(users) : z === "/add" ? addUser(y, { admin: line.includes("/admin") }) : z === "/delete" ? delUser(y) : "net user [NOME /add [/admin] | NOME /delete]";
+      if (c === "runas") { if (!users[x]) return "usuário inexistente"; this.user = x; return "agora: " + x; }
+      if (c === "icacls") {
+        if (fs[file] === undefined) return "arquivo não encontrado";
+        const e = perm[file] || { o: "Administrador" };
+        if (!y) return "dono: " + e.o + " " + JSON.stringify(e.acl || {});
+        if (!this.isAdmin() && e.o !== this.actor()) return this.deny(), "";
+        const [u, rights = ""] = (z || "").split(":");
+        if (!users[u] || (y !== "/grant" && y !== "/deny")) return "icacls ARQ /grant USER:rw | /deny USER";
+        perm[file] = { ...e, acl: { ...e.acl, [u]: y === "/deny" ? "" : rights } };
+        fs.__perm = JSON.stringify(perm); this.asSystem(() => this.store(this.drive, fs)); return "ok";
+      }
+      if (c === "sc") {
+        if (x === "start" || x === "stop") return !this.isAdmin() ? (this.deny(), "") : (x === "start" ? this.startService(y) : this.stopService(y)) ? "ok" : "falhou";
+        return Object.keys(fs).filter(f => f.startsWith("Windows/Services/")).map(f => { const n = f.slice(17, -3); return n + ": " + (this.svc[n]?.msg || "parado"); }).join("\n");
+      }
+    } else {
+      if (c === "id") { const n = x || this.actor(), u = users[n]; return u ? `uid=${u.uid}(${n}) gid=${u.gid}` : "usuário inexistente"; }
+      if (c === "su") { const n = x || "root"; if (!users[n]) return "usuário inexistente"; this.user = n; return "agora: " + n; }
+      if (c === "useradd") {
+        const args = a.split(/\s+/), i = args.indexOf("-u"), used = Object.values(users).map(u => u.uid);
+        const uid = i < 0 ? Math.max(999, ...used) + 1 : Number(args[i + 1]);
+        if (!Number.isInteger(uid) || uid < 0 || used.includes(uid)) return "uid inválido ou em uso";
+        return addUser(args[args.length - 1], { uid, gid: uid });
+      }
+      if (c === "userdel") return delUser(x);
+      if (c === "chmod") return this.chmod(x, file, this.drive) ? "" : "uso: chmod 644 ARQ";
+      if (c === "chown") {
+        const [u, g] = (x || "").split(":");
+        if (!this.isAdmin()) return this.deny(), "";
+        if (!users[u] || fs[file] === undefined) return "uso: chown USER[:GRUPO] ARQ";
+        perm[file] = { m: "644", ...perm[file], u: users[u].uid, g: users[g || u]?.gid ?? users[u].gid };
+        fs.__perm = JSON.stringify(perm); this.asSystem(() => this.store(this.drive, fs)); return "";
+      }
+      if (c === "ls" && x === "-l") return this.entries().map(f => { const e = perm[f] || { u: 0, g: 0, m: "-" }; return `${e.m} ${e.u}:${e.g} ${f.slice(this.path.length)}`; }).join("\n");
+    }
+    return super.more(c, a, line, fs, k, save);
+  }
+}
+</script>
+
+<script>
+// Roda dentro de um Worker: sem window nem document
+function sandbox() {
+  const G = self, post = G.postMessage.bind(G), listen = G.addEventListener.bind(G);
+  const Async = (async () => {}).constructor, later = G.setTimeout.bind(G), realFetch = G.fetch.bind(G);
+  const banned = ['fetch','XMLHttpRequest','WebSocket','WebTransport','EventSource','importScripts','indexedDB','caches','BroadcastChannel','Worker','SharedWorker','postMessage','onmessage','close','navigator','location','addEventListener','removeEventListener','dispatchEvent','Request','Response','RTCPeerConnection','Notification','self','globalThis'];
+  for (const k of banned)
+    for (let o = G; o; o = Object.getPrototypeOf(o))
+      if (Object.prototype.hasOwnProperty.call(o, k) || o === G)
+        try { Object.defineProperty(o, k, { value: undefined }); } catch {}
+
+  const check = c => { if (/\bimport\s*[\(\.'"{*]/.test(c)) throw new Error('import não é permitido'); return String(c); };
+  const norm = n => String(n).replace(/[\s-]/g, '_').toUpperCase();
+  const revive = v => v && typeof v.__dl === 'string' ? new Function('"use strict";return (' + check(v.__dl) + ')')() : v;
+  const fmt = e => String(e && e.stack || e);
+  console.log = (...a) => post({ t: 'log', s: a.join(' ') });
+
+  let K, ram, disk, W, H, dead = false, dirty = false, queue = [], nextReq = 0;
+  const waiting = new Map(), asks = new Map(), granted = new Set();
+  let paused = 0, JB = false;
+  // entrada dos programas: histórico próprio com uma posição de leitura por programa
+  const events = [], cursors = new Map();
+  let total = 0, mark = 0, frameStart = 0;
+  const cursor = key => {
+    if (!cursors.has(key)) cursors.set(key, { n: mark });
+    return cursors.get(key);
+  };
+  const readInput = c => {
+    if (K.programa_has_input !== true) return false;
+    const out = events.slice(Math.max(0, c.n - (total - events.length)));
+    c.n = total;
+    return out.map(e => ({ ...e }));
+  };
+  const ask = id => new Promise(ok => { const q = ++nextReq; asks.set(q, ok); post({ t: 'ask', q, id }); });
+
+  const panic = e => { dead = true; post({ t: 'panic', s: fmt(e) }); };
+  function fail(e) {
+    if (dead) return;
+    dead = true; // para o loop de frames
+    console.log(fmt(e));
+    try {
+      const r = K.fatal(e);
+      if (r && r.then) r.catch(panic);
+    } catch (x) { panic(x); }
+  }
+  const call = fn => { try { const r = fn(); if (r && r.then) r.catch(fail); } catch (e) { fail(e); } };
+  const range = (a, n, max) => {
+    if (!Number.isInteger(a) || !Number.isInteger(n) || a < 0 || n < 0 || a + n > max)
+      throw new RangeError('acesso fora do limite: ' + a + ' + ' + n + ' > ' + max);
+  };
+  let D = [], names = {};
+  const changed = new Set();
+  const flush = () => { changed.forEach(n => post({ t: 'disk', n, d: D[n] })); changed.clear(); };
+  const touch = (n = 0) => { if (!changed.size) later(flush, 100); changed.add(n); };
+  const diskApi = n => Object.freeze({
+    reset() { D[n].fill(0); touch(n); },
+    storage_size: () => D[n].length,
+    read(start, size) { range(start, size, D[n].length); return D[n].slice(start, start + size); },
+    write(start, size, content) {
+      range(start, size, D[n].length);
+      const b = Uint8Array.from(content);
+      if (b.length > size) throw new RangeError('content maior que o tamanho');
+      D[n].set(b, start); touch(n);
+    }
+  });
+  let lastDl = 0, upl = false;
+  const syncUpload = () => {
+    const on = K.accept_upload === true;
+    if (on !== upl) { upl = on; post({ t: 'upl', on }); }
+  };
+  const power = t => { flush(); dead = true; post({ t }); };
+
+  // tabela de processos: pid -> { id, t0, jb, props, async }
+  const table = new Map();
+  const find = id => id === undefined ? [] : [...table].filter(([, p]) => p.id === id);
+  const drop = pid => { table.delete(pid); cursors.delete('p' + pid); };
+  const kill = pid => {
+    const p = table.get(pid);
+    if (!p || !p.async) return false; // programa sync roda até o fim
+    drop(pid); post({ t: 'kill', pid });
+    if (typeof K.program_killed === 'function') call(() => K.program_killed(p.id));
+    return true;
+  };
+  const prop = (p, k) => p && Object.hasOwn(p.props, k) ? p.props[k] : undefined;
+  // jailbreak dá acesso total, menos mudar as próprias propriedades
+  const scoped = p => {
+    const guard = fn => (id, ...r) => {
+      if (p.id !== undefined && id === p.id) throw new Error('o processo não pode mudar as próprias propriedades');
+      return fn(id, ...r);
+    };
+    return Object.freeze({ ...api, set_prop: guard(api.set_prop), del_prop: guard(api.del_prop) });
+  };
+
+  function execute(code, { id = 0, mode = 'sync', props = {} } = {}) {
+    code = check(code);
+    if (id !== 0 && !(Number.isInteger(id) && id >= 1)) throw new Error('id deve ser inteiro >= 1');
+    if (mode === 'async') {
+      const pid = ++nextReq;
+      cursor(id || 'p' + pid);
+      table.set(pid, { id: id || undefined, t0: Date.now(), jb: false, props: { ...props }, async: true });
+      post({ t: 'spawn', pid, code, id });
+      return { pid, kill: () => kill(pid) };
+    }
+    const pid = ++nextReq, me = { id: id || undefined, t0: Date.now(), jb: false, props: { ...props }, async: false };
+    table.set(pid, me);
+    const get_prop = k => prop(me, k);
+    const syscall = (name, ...args) => revive(K.syscall(norm(name), args, id));
+    let ok = false;
+    const jailbreak = async () => {
+      if (ok) return scoped(me);
+      paused++; // programa sync: os frames esperam a resposta
+      ok = await ask(id);
+      paused--;
+      me.jb = ok;
+      return ok ? scoped(me) : false;
+    };
+    // com jailbreak off a função nem existe no programa
+    const mine = id ? cursor(id) : { n: mark };
+    const input_buffer = () => readInput(mine);
+    const names = ['syscall', 'input_buffer', 'get_prop', ...(JB ? ['jailbreak'] : [])];
+    const values = [syscall, input_buffer, get_prop, ...(JB ? [jailbreak] : [])];
+    let r;
+    try { return r = new Function(...names, '"use strict";\n' + code).apply(undefined, values); }
+    finally {
+      if (r && typeof r.then === 'function') r.then(() => table.delete(pid), e => { table.delete(pid); fail(e); });
+      else table.delete(pid);
+    }
+  }
+
+  const api = ({
+    reboot: () => power('reboot'),
+    shutdown: () => power('shutdown'),
+    get_disk: n => D[n] ? api['disk' + n] : null,
+    list_disks: () => D.map((_, n) => names['disk' + n] ? [names['disk' + n], n, 'disk' + n] : ['disk' + n, n]),
+    rename_disk(id, name) {
+      if (!/^disk\d+$/.test(id) || !api[id]) throw new Error('disco inexistente: ' + id);
+      names[id] = String(name).trim().slice(0, 30);
+      if (!names[id] || names[id] === id) delete names[id]; // volta ao nome de sistema
+      post({ t: 'names', names });
+    },
+    ram: Object.freeze({
+      size: () => ram.length,
+      read(addr, len) {
+        range(addr, len ?? 1, ram.length);
+        return len === undefined ? ram[addr] : ram.slice(addr, addr + len);
+      },
+      write(addr, value) {
+        const b = typeof value === 'number' ? [value] : value;
+        range(addr, b.length, ram.length); ram.set(b, addr);
+      }
+    }),
+    execute,
+    ps_programs: () => [...table.values()].map(p => [p.id, Date.now() - p.t0, p.jb, { ...p.props }]),
+    kill_program: id => find(id).map(([pid]) => kill(pid)).includes(true),
+    set_prop(id, key, value) {
+      const all = find(id);
+      for (const [, p] of all) p.props = { ...p.props, [key]: structuredClone(value) };
+      return all.length > 0;
+    },
+    del_prop(id, key) {
+      let done = false;
+      for (const [, p] of find(id)) if (Object.hasOwn(p.props, key)) done = delete p.props[key];
+      return done;
+    },
+    get_prop: (id, key) => prop(find(id)[0]?.[1], key),
+    fetch: realFetch,
+    download(name, content) {
+      if (Date.now() - lastDl < 500) return false; // evita enxurrada de downloads
+      lastDl = Date.now();
+      post({ t: 'download', name: String(name), d: typeof content === 'string' ? new TextEncoder().encode(content) : Uint8Array.from(content) });
+      return true;
+    },
+    get jailbreak() { return JB; },
+    screen(raw) {
+      if (raw.length !== W * H * 4) throw new RangeError('imagem raw RGBA deve ter ' + W * H * 4 + ' bytes');
+      post({ t: 'raw', d: Uint8ClampedArray.from(raw) });
+    },
+    screen_size: () => ({ width: W, height: H }),
+    screen_html: html => post({ t: 'html', s: String(html) }),
+    input_buffer: () => queue.splice(0)
+  });
+
+  function boot(m) {
+    ({ W, H } = m);
+    JB = m.jb === true;
+    ram = new Uint8Array(m.ram);
+    disk = new Uint8Array(m.size);
+    if (m.data) disk.set(m.data.subarray(0, m.size));
+    D = [disk, ...m.extra];
+    names = m.names || {};
+    D.forEach((_, n) => { api['disk' + n] = diskApi(n); });
+    api.disk = api.disk0;
+    try {
+      const Kernel = new Function('system32', 'fetch', '"use strict";\n' + check(m.code) + '\nreturn Kernel;')(api, realFetch);
+      K = new Kernel();
+      for (const f of ['init', 'frame', 'fatal', 'syscall'])
+        if (typeof K[f] !== 'function') throw new Error('falta a função ' + f);
+    } catch (e) { return panic(e); }
+    console.log(K.name + ' ' + K.version + ' iniciando');
+    const loop = () => { if (dead) return; if (!paused) { syncUpload(); mark = frameStart; frameStart = total; call(() => K.frame()); } later(loop, Math.max(1, +K.fps || 16)); };
+    try {
+      const r = K.init();
+      if (r && r.then) r.then(loop, fail); else loop();
+    } catch (e) { fail(e); }
+  }
+
+  function program(m) {
+    const rpc = (t, extra) => new Promise((ok, no) => {
+      const rid = ++nextReq;
+      waiting.set(rid, { ok, no });
+      post({ ...extra, t, rid });
+    });
+    const syscall = (name, ...args) => rpc('sys', { name, args }).then(revive);
+    const input_buffer = () => rpc('inp', {});
+    const get_prop = k => rpc('prop', { k });
+    const remote = path => (...args) => rpc('api', { path, args });
+    const group = (g, names) => Object.fromEntries(names.map(n => [n, remote(g + n)]));
+    const proxy = {
+      ...group('', ['reboot', 'shutdown', 'screen', 'screen_size', 'screen_html', 'input_buffer', 'download', 'ps_programs', 'kill_program', 'set_prop', 'del_prop', 'get_prop']),
+      ...Object.fromEntries(['disk', ...Array.from({ length: 16 }, (_, n) => 'disk' + n)].map(d => [d, group(d + '.', ['reset', 'storage_size', 'read', 'write'])])),
+      get_disk: n => group('disk' + Number(n) + '.', ['reset', 'storage_size', 'read', 'write']),
+      list_disks: remote('list_disks'), rename_disk: remote('rename_disk'),
+      ram: group('ram.', ['size', 'read', 'write']),
+      execute: async (...a) => {
+        const r = await remote('execute')(...a);
+        return r && r.spawned ? { pid: r.pid, kill: () => remote('kill')(r.pid) } : r;
+      },
+      fetch: realFetch,
+      jailbreak: true
+    };
+    const jailbreak = async () => (await rpc('jb', {})) ? proxy : false;
+    Promise.resolve()
+      .then(() => new Async('syscall', 'input_buffer', 'get_prop', ...(m.jb ? ['jailbreak'] : []), '"use strict";\n' + m.code)
+        .apply(undefined, [syscall, input_buffer, get_prop, ...(m.jb ? [jailbreak] : [])]))
+      .catch(e => console.log('programa ' + m.id + ': ' + fmt(e)))
+      .then(() => post({ t: 'exit' }));
+  }
+
+  listen('error', e => { e.preventDefault(); if (K) fail(e.error || e.message); });
+  listen('unhandledrejection', e => { e.preventDefault(); if (K) fail(e.reason); });
+  listen('message', async ({ data: m }) => {
+    if (m.t === 'boot') boot(m);
+    else if (m.t === 'prog') program(m);
+    else if (m.t === 'ping') post({ t: 'pong' });
+    else if (m.t === 'input') {
+      queue.push(m.e); if (queue.length > 256) queue.shift();
+      events.push(m.e); total++; if (events.length > 256) events.shift();
+    }
+    else if (m.t === 'upload') {
+      const n = m.n;
+      if (!dead && K.accept_upload === true && typeof K.fileupload === 'function' && D[n])
+        call(() => K.fileupload(m.name, m.content, Object.freeze({ display_name: names['disk' + n] || undefined, number: n, system_name: 'disk' + n })));
+    }
+    else if (m.t === 'inp') post({ t: 'relay', pid: m.pid, rid: m.rid, v: readInput(cursor(m.id || 'p' + m.pid)) });
+    else if (m.t === 'hw') {
+      const mem = m.dev === 'ram' ? ram : D[+m.dev];
+      if (!mem) return;
+      if (m.bytes && m.addr + m.bytes.length <= mem.length) {
+        mem.set(m.bytes, m.addr);
+        if (m.dev !== 'ram') touch(+m.dev);
+      }
+      post({ t: 'hw', dev: m.dev, addr: m.addr, data: mem.slice(m.addr, m.addr + 128) });
+    }
+    else if (m.t === 'gone') drop(m.pid);
+    else if (m.t === 'prop') post({ t: 'relay', pid: m.pid, rid: m.rid, v: prop(table.get(m.pid), m.k) });
+    else if (m.t === 'ret') {
+      const p = waiting.get(m.rid); waiting.delete(m.rid);
+      if (p) m.err ? p.no(new Error(m.err)) : p.ok(m.v);
+    }
+    else if (m.t === 'sys') {
+      const res = { t: 'relay', pid: m.pid, rid: m.rid };
+      try { res.v = await K.syscall(norm(m.name), m.args, m.id); post(res); }
+      catch (e) { post({ t: 'relay', pid: m.pid, rid: m.rid, err: fmt(e) }); }
+    }
+    else if (m.t === 'answer') { asks.get(m.q)?.(m.ok === true); asks.delete(m.q); }
+    else if (m.t === 'jb') {
+      const ok = JB && (granted.has(m.pid) || await ask(m.id));
+      if (ok) { granted.add(m.pid); if (table.has(m.pid)) table.get(m.pid).jb = true; }
+      post({ t: 'relay', pid: m.pid, rid: m.rid, v: ok });
+    }
+    else if (m.t === 'api') {
+      const res = { t: 'relay', pid: m.pid, rid: m.rid };
+      try {
+        if (!granted.has(m.pid)) throw new Error('sem jailbreak');
+        let v;
+        const own = table.get(m.pid)?.id;
+        if (/^(set|del)_prop$/.test(m.path) && own !== undefined && m.args[0] === own) throw new Error('o processo não pode mudar as próprias propriedades');
+        if (m.path === 'kill') kill(m.args[0]);
+        else {
+          const [a, b] = m.path.split('.');
+          v = await (b ? api[a][b] : api[a])(...m.args);
+          if (a === 'execute' && v && v.kill) v = { spawned: true, pid: v.pid };
+        }
+        post({ ...res, v });
+      } catch (e) { post({ ...res, err: fmt(e) }); }
+    }
+    else if (m.t === 'click' && !dead) {
+      if (m.fn === 'system32.reboot') api.reboot();
+      else if (m.fn === 'system32.shutdown') api.shutdown();
+      else if (m.fn !== 'constructor' && typeof K[m.fn] === 'function') call(() => K[m.fn](...m.args));
+    }
+    else if (m.t === 'click' && /reboot$/.test(m.fn)) api.reboot(); // tela de fatal
+  });
+}
+
+const $ = id => document.getElementById(id);
+const DEMO = $('demoKernel').textContent;
+const url = URL.createObjectURL(new Blob(['(' + sandbox + ')()'], { type: 'text/javascript' }));
+const fresh = () => ({ id: Date.now(), name: 'Sistema', ram: 65536, disk: 4096, w: 320, h: 240, code: DEMO, jb: false });
+let list = [], cur, kernel, timer, pending = 0;
+const progs = new Map();
+try { list = JSON.parse(localStorage.getItem('s32')) || []; } catch {}
+if (!list.length) list = [fresh()];
+const persist = () => { try { localStorage.setItem('s32', JSON.stringify(list)); } catch { log('não foi possível salvar neste navegador'); } };
+const disks = {};
+const loadDisk = id => { try { return disks[id] || Uint8Array.from(atob(localStorage.getItem('s32d' + id) || ''), c => c.charCodeAt(0)); } catch { return disks[id]; } };
+function saveDisk(id, d) {
+  disks[id] = d;
+  try {
+    let s = '', end = d.length;
+    while (end && !d[end - 1]) end--;
+    for (let i = 0; i < end; i += 8192) s += String.fromCharCode(...d.subarray(i, Math.min(end, i + 8192)));
+    localStorage.setItem('s32d' + id, btoa(s));
+  } catch { log('disco grande demais para persistir: vale só até fechar a página'); }
+}
+function log(s) { const l = $('log'); l.textContent = (l.textContent + s + '\n').slice(-4000); l.scrollTop = l.scrollHeight; }
+
+function stop(status = 'desligado') {
+  kernel?.terminate(); kernel = null; $('upr').hidden = true;
+  progs.forEach(p => p.terminate()); progs.clear();
+  clearInterval(timer);
+  starting++;
+  asks = []; showAsk();
+  $('st').textContent = status;
+  $('html').replaceChildren();
+  $('cv').getContext('2d').clearRect(0, 0, cur.w, cur.h);
+}
+function errorScreen(msg) {
+  stop('erro'); log(msg);
+  const h = document.createElement('h2'), b = document.createElement('button');
+  h.textContent = 'error'; b.textContent = 'reboot'; b.onclick = start;
+  $('html').replaceChildren(h, b);
+}
+let starting = 0;
+async function start() {
+  stop('ligado');
+  $('log').textContent = '';
+  const sys = cur, token = ++starting;
+  const extra = await getExtras(sys.id);
+  if (sys !== cur || token !== starting) return;
+  try { kernel = new Worker(url); } catch (e) { return errorScreen(String(e)); }
+  const k = kernel;
+  k.onerror = e => errorScreen(e.message || 'o worker falhou');
+  k.onmessage = ({ data: m }) => {
+    if (k !== kernel) return;
+    if (m.t === 'pong') pending = 0;
+    else if (m.t === 'log') log(m.s);
+    else if (m.t === 'disk') { if (m.n) { extras[sys.id][m.n - 1] = m.d; saveExtras(sys.id); } else saveDisk(sys.id, m.d); }
+    else if (m.t === 'names') { sys.names = m.names; persist(); hwDevs(); }
+    else if (m.t === 'raw') { $('html').replaceChildren(); $('cv').getContext('2d').putImageData(new ImageData(m.d, sys.w, sys.h), 0, 0); }
+    else if (m.t === 'html') render(m.s);
+    else if (m.t === 'reboot') start();
+    else if (m.t === 'shutdown') stop();
+    else if (m.t === 'panic') errorScreen(m.s);
+    else if (m.t === 'spawn') spawn(m);
+    else if (m.t === 'hw') hwShow(m);
+    else if (m.t === 'upl') $('upr').hidden = !m.on;
+    else if (m.t === 'download') {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([m.d])); a.download = m.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      log('download: ' + m.name);
+    }
+    else if (m.t === 'ask') { asks.push({ k, q: m.q, id: m.id }); showAsk(); }
+    else if (m.t === 'kill') { progs.get(m.pid)?.terminate(); progs.delete(m.pid); }
+    else if (m.t === 'relay') progs.get(m.pid)?.postMessage({ ...m, t: 'ret' });
+  };
+  k.postMessage({ t: 'boot', code: sys.code, ram: sys.ram, size: sys.disk, W: sys.w, H: sys.h, jb: !!sys.jb, data: loadDisk(sys.id), extra, names: sys.names });
+  pending = 0;
+  timer = setInterval(() => {
+    if (document.hidden) return;
+    if (++pending > 5) errorScreen('kernel travado (loop sem fim?)');
+    else k.postMessage({ t: 'ping' });
+  }, 1000);
+}
+function spawn({ pid, code, id }) {
+  const p = new Worker(url);
+  progs.set(pid, p);
+  p.onmessage = ({ data: m }) => {
+    if (m.t === 'log') log(m.s);
+    else if (m.t === 'exit') { p.terminate(); progs.delete(pid); kernel?.postMessage({ t: 'gone', pid }); }
+    else if (['sys', 'jb', 'api', 'inp', 'prop'].includes(m.t)) kernel?.postMessage({ ...m, pid, id });
+  };
+  p.postMessage({ t: 'prog', code, id, jb: !!cur.jb });
+}
+
+// Copia só tags e atributos seguros; onclick vira mensagem para o kernel
+const TAGS = /^(div|span|p|h[1-6]|button|b|i|u|em|strong|small|br|hr|ul|ol|li|table|tbody|thead|tr|td|th|pre|code|center)$/;
+let lastHtml;
+function clean(src, dst) {
+  for (const n of src.childNodes) {
+    if (n.nodeType === 3) dst.append(n.textContent);
+    else if (n.nodeType === 1 && TAGS.test(n.localName)) {
+      const el = document.createElement(n.localName);
+      if (n.hasAttribute('style')) el.setAttribute('style', n.getAttribute('style'));
+      const m = (n.getAttribute('onclick') || '').match(/^\s*(system32\.(?:reboot|shutdown)|(?:(?:kernel|this)\.)?\w+)\((.*)\)\s*;?\s*$/);
+      if (m) el.onclick = () => {
+        let args = [];
+        try { args = JSON.parse('[' + m[2].replace(/'/g, '"') + ']'); } catch { return log('onclick: argumentos inválidos'); }
+        kernel?.postMessage({ t: 'click', fn: m[1].replace(/^(kernel|this)\./, ''), args });
+      };
+      clean(n, el); dst.append(el);
+    }
+  }
+}
+let down = false, later;
+$('view').addEventListener('pointerdown', () => { down = true; });
+for (const type of ['pointerup', 'pointercancel'])
+  addEventListener(type, () => setTimeout(() => { down = false; if (later && kernel) render(later); later = null; }, 50));
+function render(s) {
+  if (down) { later = s; return; }
+  if (s === lastHtml && $('html').firstChild) return; // evita recriar botões a cada frame
+  lastHtml = s;
+  const box = document.createDocumentFragment();
+  clean(new DOMParser().parseFromString(s, 'text/html').body, box);
+  $('html').replaceChildren(box);
+}
+
+const send = e => kernel?.postMessage({ t: 'input', e });
+for (const type of ['pointerdown', 'pointermove', 'pointerup'])
+  $('view').addEventListener(type, e => {
+    const r = $('view').getBoundingClientRect();
+    send({ type: (e.pointerType === 'touch' ? 'touch' : 'mouse') + type.slice(7), x: Math.floor((e.clientX - r.left) * cur.w / r.width), y: Math.floor((e.clientY - r.top) * cur.h / r.height), button: e.button });
+  });
+// escuta no documento: o foco se perde quando a tela do sistema é redesenhada
+for (const type of ['keydown', 'keyup'])
+  document.addEventListener(type, e => {
+    if (!kernel || e.target.closest?.('input,textarea,select')) return;
+    send({ type, key: e.key, code: e.code });
+    if (e.key === 'Backspace' || e.key === ' ' || e.key.startsWith('Arrow')) e.preventDefault();
+  });
+// o campo guarda só um espaço, com o cursor no fim; o tipo password evita a composição de palavras do Android
+const press = key => { for (const type of ['keydown', 'keyup']) send({ type, key, code: '' }); };
+const resetKbd = () => { $('kbd').value = ' '; try { $('kbd').setSelectionRange(1, 1); } catch {} };
+resetKbd();
+$('kbd').addEventListener('focus', () => setTimeout(resetKbd));
+$('kbd').addEventListener('input', () => {
+  const v = $('kbd').value;
+  if (!v) press('Backspace');
+  else for (const ch of v[0] === ' ' ? v.slice(1) : v.endsWith(' ') ? v.slice(0, -1) : v) press(ch);
+  resetKbd();
+});
+$('kbd').addEventListener('keydown', e => {
+  if (e.key.length > 1 && e.key !== 'Backspace' && e.key !== 'Unidentified') press(e.key);
+});
+$('kb').onclick = () => $('kbd').focus();
+
+// telas maiores que o monitor são desenhadas no tamanho real e reduzidas
+function fit() {
+  const scale = $('view').clientWidth / cur.w;
+  $('html').style.cssText = scale < 1 ? `width:${cur.w}px;height:${cur.h}px;transform:scale(${scale});transform-origin:0 0` : '';
+}
+new ResizeObserver(() => cur && fit()).observe($('view'));
+const big = skin => skin.win || skin.distro;
+function show() {
+  $('sel').replaceChildren(...list.map(s => new Option(s.name, s.id, false, s === cur)));
+  $('nm').value = cur.name; $('code').value = cur.code;
+  for (const k of ['ram', 'disk', 'w', 'h']) $(k).value = cur[k];
+  $('jbk').value = cur.jb ? '1' : '';
+  hwDevs();
+  getExtras(cur.id).then(hwDevs);
+  $('cv').width = cur.w; $('cv').height = cur.h;
+  $('view').style.aspectRatio = cur.w + '/' + cur.h;
+  $('view').style.setProperty('--ar', cur.w / cur.h);
+  fit();
+}
+function select(s) { cur = s; stop(); $('log').textContent = ''; show(); }
+$('sel').onchange = e => select(list.find(s => s.id == e.target.value));
+$('novo').onclick = () => { const s = fresh(); s.name += ' ' + (list.length + 1); list.push(s); persist(); select(s); };
+let armed;
+$('del').onclick = () => {
+  if (!armed) { $('del').textContent = 'Confirmar exclusão'; armed = setTimeout(() => { armed = 0; $('del').textContent = 'Excluir'; }, 3000); return; }
+  clearTimeout(armed); armed = 0; $('del').textContent = 'Excluir';
+  stop(); try { localStorage.removeItem('s32d' + cur.id); } catch {}
+  extras[cur.id] = []; saveExtras(cur.id);
+  list = list.filter(s => s !== cur); if (!list.length) list = [fresh()];
+  persist(); select(list[0]);
+};
+$('save').onclick = () => {
+  const num = (k, max) => Math.min(max, Math.max(1, Math.floor(+$(k).value) || 1));
+  stop();
+  Object.assign(cur, { name: $('nm').value || 'Sistema', code: $('code').value, ram: num('ram', 67108864), disk: num('disk', 16777216), w: num('w', 4000), h: num('h', 4000), jb: !!$('jbk').value });
+  persist(); show(); start();
+};
+$('demo').onclick = () => {
+  const s = SAMPLES.find(([name]) => name === cur.name);
+  $('code').value = s ? sampleCode(...s) : DEMO;
+  if (s && big(s[1])) { $('w').value = 960; $('h').value = 600; }
+  if (s?.[1].win) $('ram').value = Math.max(+$('ram').value, 8388608);
+  if (s?.[1].fs) $('disk').value = Math.max(+$('disk').value, 4194304);
+};
+function sampleCode(name, skin) {
+  const code = OS.replace('__SKIN__', JSON.stringify({ name, ...skin }));
+  if (!skin.fs) return code;
+  const full = code.replace('class Kernel', 'class Base') + $('fsKernel').textContent;
+  return skin.win || skin.distro ? full.replace('class Kernel extends Base', 'class FS extends Base') + $('extKernel').textContent : full;
+}
+$('load').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const f = $('file').files[0], sys = cur;
+  $('file').value = '';
+  if (!f) return;
+  if (f.size > 1048576) return log('arquivo grande demais (máximo 1 MB)');
+  try {
+    const text = await f.text();
+    if (sys !== cur) return;
+    $('code').value = text;
+    $('save').click();
+    log('kernel carregado de ' + f.name);
+    $('log').scrollIntoView({ block: 'nearest' });
+  } catch { log('não foi possível ler o arquivo'); }
+};
+let asks = [];
+function showAsk() {
+  const a = asks[0];
+  $('ask').hidden = !a;
+  if (a) $('asktxt').textContent = `O programa ${a.id || 'sem id'} em “${cur.name}” quer jailbreak: acesso total ao kernel (disco, RAM, tela, energia e rede).`;
+}
+function answer(ok) {
+  const a = asks.shift();
+  a?.k.postMessage({ t: 'answer', q: a.q, ok });
+  showAsk();
+}
+$('yes').onclick = () => answer(true);
+$('no').onclick = () => answer(false);
+function full(on) {
+  document.body.classList.toggle('full', on);
+  try {
+    const r = on ? document.documentElement.requestFullscreen?.() : document.fullscreenElement && document.exitFullscreen();
+    r?.catch?.(() => {});
+  } catch {}
+}
+$('fs').onclick = () => full(true);
+$('fsx').onclick = () => full(false);
+$('kb2').onclick = () => $('kbd').focus();
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) document.body.classList.remove('full'); });
+const extras = {};
+const idb = new Promise((ok, no) => {
+  const r = indexedDB.open('s32', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('d');
+  r.onsuccess = () => ok(r.result);
+  r.onerror = no;
+});
+idb.catch(() => {});
+async function getExtras(id) {
+  if (!extras[id]) {
+    let v;
+    try {
+      const db = await idb;
+      v = await new Promise((ok, no) => { const q = db.transaction('d').objectStore('d').get(id); q.onsuccess = () => ok(q.result); q.onerror = no; });
+    } catch {}
+    extras[id] ||= v || [];
+  }
+  return extras[id];
+}
+async function saveExtras(id) {
+  try { (await idb).transaction('d', 'readwrite').objectStore('d').put(extras[id], id); }
+  catch { log('não foi possível salvar os discos extras'); }
+}
+const devSize = dev => dev === 'ram' ? cur.ram : +dev ? extras[cur.id]?.[dev - 1]?.length || 0 : cur.disk;
+function diskData(n) {
+  if (n) return extras[cur.id][n - 1].slice();
+  const d = new Uint8Array(cur.disk), saved = loadDisk(cur.id);
+  if (saved) d.set(saved.subarray(0, cur.disk));
+  return d;
+}
+function hwDevs() {
+  const old = $('dev').value || '0', count = 1 + (extras[cur.id]?.length || 0);
+  $('dev').replaceChildren(...Array.from({ length: count }, (_, n) => new Option(cur.names?.['disk' + n] ? `${cur.names['disk' + n]}(disk${n})` : 'disk' + n, n)), new Option('RAM', 'ram'));
+  const up = $('upd').value;
+  $('upd').replaceChildren(...[...$('dev').options].slice(0, -1).map(o => new Option(o.text, o.value)));
+  if (+up < count) $('upd').value = up || '0';
+  $('dev').value = old === 'ram' || +old < count ? old : '0';
+  hw();
+}
+async function addDisk(data) {
+  const sys = cur, list = await getExtras(sys.id);
+  if (sys !== cur) return;
+  if (list.length >= 15) return log('limite de 16 discos');
+  stop(); list.push(data); await saveExtras(sys.id);
+  hwDevs(); $('dev').value = list.length; $('addr').value = 0; hw();
+  log('disk' + list.length + ' criado (' + human(data.length) + '). Ligue o sistema.');
+}
+$('add').onclick = () => {
+  const m = $('nsize').value.trim().match(/^(\d+)\s*(B|KB|MB)?$/i);
+  const n = m && m[1] * ({ KB: 1024, MB: 1048576 }[(m[2] || '').toUpperCase()] || 1);
+  if (!n || n > 67108864) return log('tamanho inválido: use algo como 64 KB (máximo 64 MB)');
+  addDisk(new Uint8Array(n));
+};
+$('imp').onclick = () => $('img').click();
+$('img').onchange = async () => {
+  const f = $('img').files[0];
+  $('img').value = '';
+  if (!f) return;
+  if (!f.size || f.size > 67108864) return log('a imagem deve ter até 64 MB');
+  addDisk(new Uint8Array(await f.arrayBuffer()));
+};
+$('exp').onclick = () => {
+  const n = $('dev').value;
+  if (n === 'ram') return log('escolha um disco');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([diskData(+n)]));
+  a.download = 'disk' + n + '.img';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+let rmArmed = null;
+$('rm').onclick = () => {
+  const n = $('dev').value;
+  if (!+n) return log('só discos secundários podem ser excluídos');
+  if (rmArmed !== n) { rmArmed = n; return log('toque de novo para excluir disk' + n); }
+  rmArmed = null; stop();
+  extras[cur.id].splice(n - 1, 1);
+  const old = cur.names || {};
+  cur.names = {};
+  for (const [key, name] of Object.entries(old)) {
+    const i = +key.slice(4);
+    if (i !== +n) cur.names['disk' + (i > n ? i - 1 : i)] = name;
+  }
+  persist(); saveExtras(cur.id); hwDevs();
+};
+const human = n => {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return +n.toFixed(2) + ' ' + units[i];
+};
+function hwShow({ dev, addr, data }) {
+  if (dev !== $('dev').value) return;
+  // títulos na mesma fonte das linhas, para ficarem em cima de cada coluna
+  const rows = [(dev === 'ram' ? 'Endereço' : 'Posição').padEnd(9) + 'Bytes'.padEnd(23) + ' Texto'];
+  for (let i = 0; i < data.length; i += 8) {
+    const part = [...data.subarray(i, i + 8)];
+    rows.push((addr + i).toString(16).padStart(6, '0') + '   ' +
+      part.map(b => b.toString(16).padStart(2, '0')).join(' ').padEnd(23) + ' ' +
+      part.map(b => b > 31 && b < 127 ? String.fromCharCode(b) : '.').join(''));
+  }
+  $('dump').textContent = rows.join('\n');
+}
+function hw(bytes) {
+  $('sizes').textContent = `RAM: ${human(cur.ram)} · Disco: ${human(cur.disk)}`;
+  if ($('hw').hidden) return;
+  const dev = $('dev').value, size = devSize(dev);
+  const label = dev === 'ram' ? 'Endereço' : 'Posição';
+  $('addr').setAttribute('aria-label', label);
+  const addr = Number($('addr').value.trim() || 0);
+  if (!Number.isInteger(addr) || addr < 0 || addr >= size) { $('dump').textContent = label.toLowerCase() + ': valor inválido'; return; }
+  if (bytes && addr + bytes.length > size) return log('os dados passam do fim do dispositivo');
+  if (kernel) return kernel.postMessage({ t: 'hw', dev, addr, bytes });
+  if (dev === 'ram') { $('dump').textContent = 'A RAM está vazia. Ligue o sistema.'; return; }
+  const d = diskData(+dev);
+  if (bytes) {
+    d.set(bytes, addr);
+    if (+dev) { extras[cur.id][dev - 1] = d; saveExtras(cur.id); } else saveDisk(cur.id, d);
+  }
+  hwShow({ dev, addr, data: d.slice(addr, addr + 128) });
+}
+function page(step) {
+  const size = devSize($('dev').value);
+  const next = (Number($('addr').value) || 0) + step;
+  $('addr').value = Math.max(0, Math.min(next, size - 1));
+  hw();
+}
+$('hwb').onclick = () => {
+  const open = $('hw').hidden;
+  $('hw').hidden = !open;
+  $('hw').style.display = open ? 'flex' : 'none';
+  $('hw').style.flexDirection = 'column';
+  $('hw').style.gap = '8px';
+  hw();
+};
+$('see').onclick = $('addr').onchange = () => hw();
+$('dev').onchange = () => { $('addr').value = 0; hw(); };
+$('prev').onclick = () => page(-128);
+$('next').onclick = () => page(128);
+$('put').onclick = () => {
+  const text = $('data').value;
+  if ($('fmt').value === 'txt') { if (text) hw(new TextEncoder().encode(text)); return; }
+  const hex = text.replace(/\s/g, '');
+  if (!/^([0-9a-f]{2})+$/i.test(hex)) return log('hex inválido: use pares, como 48 65 6C');
+  hw(Uint8Array.from(hex.match(/../g), h => parseInt(h, 16)));
+};
+$('upb').onclick = () => $('upf').click();
+$('upf').onchange = async () => {
+  const f = $('upf').files[0], k = kernel;
+  $('upf').value = '';
+  if (!f || !k) return;
+  if (f.size > 16777216) return log('arquivo grande demais (máximo 16 MB)');
+  const content = new Uint8Array(await f.arrayBuffer());
+  k.postMessage({ t: 'upload', name: f.name, content, n: +$('upd').value });
+};
+const docTab = p => { $('doctk').hidden = p; $('doctp').hidden = !p; $('dock').className = p ? '' : 'pri'; $('docp').className = p ? 'pri' : ''; };
+$('docb').onclick = () => { $('doc').hidden = false; };
+$('docx').onclick = () => { $('doc').hidden = true; };
+$('dock').onclick = () => docTab(false);
+$('docp').onclick = () => docTab(true);
+$('on').onclick = start;
+$('off').onclick = () => stop();
+
+// sistemas de exemplo: o mesmo kernel base com aparências diferentes
+const OS = $('osKernel').textContent;
+const SAMPLES = [
+  ['Windows 7 (estilo)', { wall: 'linear-gradient(160deg,#1d6fb8,#7cc4ee)', bar: '#1c3f66dd', start: 'Iniciar', radius: 8, fs: true, win: true }],
+  ['Windows 10 realista (estilo)', { wall: 'linear-gradient(135deg,#06172e,#1464a5)', bar: '#101214', start: 'Iniciar', radius: 0, real: true, fs: true, win: true }],
+  ['Android (estilo)', { wall: 'linear-gradient(#14532d,#4ade80)', bar: '#0008', radius: 18, mobile: true, fs: true }],
+  ['Android realista (estilo)', { wall: 'linear-gradient(#1e1b4b,#be7ac1)', bar: '#0008', radius: 24, mobile: true, real: true, fs: true }],
+  ['ChromeOS (estilo)', { wall: 'linear-gradient(150deg,#335c67,#e09f3e)', bar: '#202124ee', start: '◯', radius: 14, center: true, real: true }],
+  ['Linux Ubuntu (estilo)', { wall: 'linear-gradient(135deg,#3d0c36,#c2541f)', bar: '#24101fee', start: 'Atividades', radius: 10, real: true, fs: true, distro: 'ubuntu' }],
+  ['Linux NixOS (estilo)', { wall: 'linear-gradient(135deg,#111c3a,#3f7fb5)', bar: '#141b2eee', start: 'Menu', radius: 4, real: true, fs: true, distro: 'nixos' }]
+];
+try {
+  const have = +localStorage.getItem('s32exn') || (localStorage.getItem('s32ex') ? 5 : 0);
+  if (have < SAMPLES.length) {
+    SAMPLES.slice(have).forEach(([name, skin], i) => list.push({ ...fresh(), id: Date.now() + i + 1, name,
+      w: skin.mobile ? 360 : big(skin) ? 960 : 640, h: skin.mobile ? 640 : big(skin) ? 600 : 420, disk: skin.fs ? 4194304 : 4096, ram: skin.win ? 8388608 : 65536,
+      code: sampleCode(name, skin) }));
+    persist();
+    localStorage.setItem('s32exn', SAMPLES.length);
+  }
+} catch {}
+// exemplos salvos com kernel sem upload são atualizados sozinhos (o código antigo fica em s32bak<id>)
+for (const sys of list) {
+  const sample = SAMPLES.find(([name]) => name === sys.name);
+  if (!sample || sys.code.includes('// FATAL1') && (!sample[1].fs || sys.code.includes('(PS2)'))) continue;
+  try { localStorage.setItem('s32bak8' + sys.id, sys.code); } catch {}
+  sys.code = sampleCode(...sample);
+  if (sample[1].fs) sys.disk = Math.max(sys.disk, 4194304);
+  if (big(sample[1]) && sys.w === 640 && sys.h === 420) { sys.w = 960; sys.h = 600; }
+  persist();
+}
+select(list[0]);
+</script>
+</body>
+</html>
