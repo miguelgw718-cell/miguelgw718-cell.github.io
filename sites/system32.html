@@ -1760,4 +1760,869 @@ async function arquivos(d = "") {
     this.denied = false;
     if (!this.skin.win && line.startsWith("sudo ")) {
       if (this.user === "user" || this.users()[this.user]?.uid === 0) {
-        this.cmd = li
+        this.cmd = line.slice(5); this.as = "root";
+        try { super.enter(); } finally { this.as = null; }
+      } else this.lines.push("usuário sem sudo");
+      this.cmd = "";
+    } else super.enter();
+    if (this.denied) {
+      if (/^(instalado|removido|sistema reconstruído|acesso negado)$/.test(this.lines.at(-1))) this.lines.pop();
+      this.lines = [...this.lines, "acesso negado"].slice(-20);
+    }
+  }
+  more(c, a, line, fs, k, save) {
+    const win = this.skin.win, [x, y, z] = a.split(/\s+/), users = this.users();
+    if (["cat", "head", "tail", "wc", "grep", "cp", "download"].includes(c)) {
+      const file = this.resolve((c === "grep" ? y : c === "cp" ? x : a) || "");
+      if (fs[file] !== undefined && !this.can(this.drive, file, "r", fs)) return "permissão negada";
+    }
+    if (c === "help") return undefined;
+    if (win && c === "msg") return this.popup(a, "Mensagem") ? "" : "pop-ups demais";
+    if (c === "whoami") return this.actor();
+    if (c === (win ? "tasklist" : "ps")) return this.taskList().map(t => t.text).join("\n");
+    if (c === (win ? "taskkill" : "kill")) return this.killTask(Number(x)) ? "finalizado" : "processo não finalizado";
+    if (c === "lib") {
+      if (x !== "install") return "instaladas: " + Object.keys(fs).filter(f => f.endsWith(this.ext)).join(" ") + "\nrepositório: " + Object.keys(this.repo()).join(" ");
+      if (!this.isAdmin()) { this.deny(); return ""; }
+      if (!this.repo().hasOwnProperty(y)) return "biblioteca não encontrada";
+      const root = this.load(0); root[this.libDir + y + this.ext] = this.repo()[y];
+      this.asSystem(() => this.store(0, root));
+      return "instalada: " + y + this.ext;
+    }
+    const writeUsers = text => { const root = this.load(0); root[win ? "Windows/users" : "etc/passwd"] = text; this.asSystem(() => this.store(0, root)); };
+    const dump = list => Object.entries(list).map(([n, u]) => win ? n + ":" + (u.admin ? "admin" : "user") : n + ":" + u.uid + ":" + u.gid).join("\n");
+    const addUser = (n, data) => {
+      if (!this.isAdmin()) return this.deny(), "";
+      if (!/^\w{1,16}$/.test(n || "") || users[n]) return "nome inválido ou já existe";
+      writeUsers(dump({ ...users, [n]: data })); return "usuário criado: " + n;
+    };
+    const delUser = n => {
+      if (!this.isAdmin()) return this.deny(), "";
+      if (!users[n] || n === this.user || n === "root" || n === "Administrador") return "não é possível remover";
+      delete users[n]; writeUsers(dump(users)); return "removido";
+    };
+    const file = this.resolve((c === "icacls" ? x : y) || ""), perm = this.perms(fs);
+    if (win) {
+      if (c === "net" && x === "user") return !y ? dump(users) : z === "/add" ? addUser(y, { admin: line.includes("/admin") }) : z === "/delete" ? delUser(y) : "net user [NOME /add [/admin] | NOME /delete]";
+      if (c === "runas") { if (!users[x]) return "usuário inexistente"; this.user = x; return "agora: " + x; }
+      if (c === "icacls") {
+        if (fs[file] === undefined) return "arquivo não encontrado";
+        const e = perm[file] || { o: "Administrador" };
+        if (!y) return "dono: " + e.o + " " + JSON.stringify(e.acl || {});
+        if (!this.isAdmin() && e.o !== this.actor()) return this.deny(), "";
+        const [u, rights = ""] = (z || "").split(":");
+        if (!users[u] || (y !== "/grant" && y !== "/deny")) return "icacls ARQ /grant USER:rw | /deny USER";
+        perm[file] = { ...e, acl: { ...e.acl, [u]: y === "/deny" ? "" : rights } };
+        fs.__perm = JSON.stringify(perm); this.asSystem(() => this.store(this.drive, fs)); return "ok";
+      }
+      if (c === "procurar") {
+        const idx = this.svcData("busca");
+        if (idx === null) return "o serviço busca está parado";
+        const t = args.join(" ").toLowerCase();
+        return idx.split("\n").filter(l => l && l.toLowerCase().includes(t)).map(l => l.split("\t")[0]).join("\n") || "nada encontrado";
+      }
+      if (c === "restaurar") {
+        const root = this.load(0), copia = JSON.parse(root["Windows/backup.dat"] || "{}"), f = args.join(" ");
+        if (!f) return Object.keys(copia).join("\n") || "backup vazio";
+        if (copia[f] === undefined) return "não está no backup";
+        root[f] = copia[f];
+        if (!this.store(0, root)) return "falhou";
+        if (!this.drive) fs[f] = copia[f];
+        return "restaurado: " + f;
+      }
+      if (c === "sc") {
+        if (x === "start" || x === "stop") return !this.isAdmin() ? (this.deny(), "") : (x === "start" ? this.startService(y) : this.stopService(y)) ? "ok" : "falhou";
+        return Object.keys(fs).filter(f => f.startsWith("Windows/Services/")).map(f => { const n = f.slice(17, -3); return n + ": " + (this.svc[n]?.msg || "parado"); }).join("\n");
+      }
+    } else {
+      if (c === "id") { const n = x || this.actor(), u = users[n]; return u ? `uid=${u.uid}(${n}) gid=${u.gid}` : "usuário inexistente"; }
+      if (c === "su") { const n = x || "root"; if (!users[n]) return "usuário inexistente"; this.user = n; return "agora: " + n; }
+      if (c === "useradd") {
+        const args = a.split(/\s+/), i = args.indexOf("-u"), used = Object.values(users).map(u => u.uid);
+        const uid = i < 0 ? Math.max(999, ...used) + 1 : Number(args[i + 1]);
+        if (!Number.isInteger(uid) || uid < 0 || used.includes(uid)) return "uid inválido ou em uso";
+        return addUser(args[args.length - 1], { uid, gid: uid });
+      }
+      if (c === "userdel") return delUser(x);
+      if (c === "chmod") return this.chmod(x, file, this.drive) ? "" : "uso: chmod 644 ARQ";
+      if (c === "chown") {
+        const [u, g] = (x || "").split(":");
+        if (!this.isAdmin()) return this.deny(), "";
+        if (!users[u] || fs[file] === undefined) return "uso: chown USER[:GRUPO] ARQ";
+        perm[file] = { m: "644", ...perm[file], u: users[u].uid, g: users[g || u]?.gid ?? users[u].gid };
+        fs.__perm = JSON.stringify(perm); this.asSystem(() => this.store(this.drive, fs)); return "";
+      }
+      if (c === "ls" && x === "-l") return this.entries().map(f => { const e = perm[f] || { u: 0, g: 0, m: "-" }; return `${e.m} ${e.u}:${e.g} ${f.slice(this.path.length)}`; }).join("\n");
+    }
+    return super.more(c, a, line, fs, k, save);
+  }
+}
+</script>
+
+<script>
+// Roda dentro de um Worker: sem window nem document
+function sandbox() {
+  const G = self, post = G.postMessage.bind(G), listen = G.addEventListener.bind(G);
+  const Async = (async () => {}).constructor, later = G.setTimeout.bind(G), realFetch = G.fetch.bind(G);
+  const banned = ['fetch','XMLHttpRequest','WebSocket','WebTransport','EventSource','importScripts','indexedDB','caches','BroadcastChannel','Worker','SharedWorker','postMessage','onmessage','close','navigator','location','addEventListener','removeEventListener','dispatchEvent','Request','Response','RTCPeerConnection','Notification','self','globalThis'];
+  for (const k of banned)
+    for (let o = G; o; o = Object.getPrototypeOf(o))
+      if (Object.prototype.hasOwnProperty.call(o, k) || o === G)
+        try { Object.defineProperty(o, k, { value: undefined }); } catch {}
+
+  const check = c => { if (/\bimport\s*[\(\.'"{*]/.test(c)) throw new Error('import não é permitido'); return String(c); };
+  const norm = n => String(n).replace(/[\s-]/g, '_').toUpperCase();
+  const revive = v => v && typeof v.__dl === 'string' ? new Function('"use strict";return (' + check(v.__dl) + ')')() : v;
+  const fmt = e => String(e && e.stack || e);
+  console.log = (...a) => post({ t: 'log', s: a.join(' ') });
+
+  let K, ram, disk, W, H, dead = false, dirty = false, queue = [], nextReq = 0;
+  const waiting = new Map(), asks = new Map(), granted = new Set();
+  let paused = 0, JB = false;
+  // entrada dos programas: histórico próprio com uma posição de leitura por programa
+  const events = [], cursors = new Map();
+  let total = 0, mark = 0, frameStart = 0;
+  const cursor = key => {
+    if (!cursors.has(key)) cursors.set(key, { n: mark });
+    return cursors.get(key);
+  };
+  const readInput = c => {
+    if (K.programa_has_input !== true) return false;
+    const out = events.slice(Math.max(0, c.n - (total - events.length)));
+    c.n = total;
+    return out.map(e => ({ ...e }));
+  };
+  const ask = id => new Promise(ok => { const q = ++nextReq; asks.set(q, ok); post({ t: 'ask', q, id }); });
+
+  const panic = e => { dead = true; post({ t: 'panic', s: fmt(e) }); };
+  function fail(e) {
+    if (dead) return;
+    dead = true; // para o loop de frames
+    console.log(fmt(e));
+    try {
+      const r = K.fatal(e);
+      if (r && r.then) r.catch(panic);
+    } catch (x) { panic(x); }
+  }
+  const call = fn => { try { const r = fn(); if (r && r.then) r.catch(fail); } catch (e) { fail(e); } };
+  const range = (a, n, max) => {
+    if (!Number.isInteger(a) || !Number.isInteger(n) || a < 0 || n < 0 || a + n > max)
+      throw new RangeError('acesso fora do limite: ' + a + ' + ' + n + ' > ' + max);
+  };
+  let D = [], names = {};
+  const changed = new Set();
+  const flush = () => { changed.forEach(n => post({ t: 'disk', n, d: D[n] })); changed.clear(); };
+  const touch = (n = 0) => { if (!changed.size) later(flush, 100); changed.add(n); };
+  const diskApi = n => Object.freeze({
+    reset() { D[n].fill(0); touch(n); },
+    storage_size: () => D[n].length,
+    read(start, size) { range(start, size, D[n].length); return D[n].slice(start, start + size); },
+    write(start, size, content) {
+      range(start, size, D[n].length);
+      const b = Uint8Array.from(content);
+      if (b.length > size) throw new RangeError('content maior que o tamanho');
+      D[n].set(b, start); touch(n);
+    }
+  });
+  let lastDl = 0, upl = false;
+  const syncUpload = () => {
+    const on = K.accept_upload === true;
+    if (on !== upl) { upl = on; post({ t: 'upl', on }); }
+  };
+  const power = t => { flush(); dead = true; post({ t }); };
+
+  // tabela de processos: pid -> { id, t0, jb, props, async }
+  const table = new Map();
+  const find = id => id === undefined ? [] : [...table].filter(([, p]) => p.id === id);
+  const drop = pid => { table.delete(pid); cursors.delete('p' + pid); };
+  const kill = pid => {
+    const p = table.get(pid);
+    if (!p || !p.async) return false; // programa sync roda até o fim
+    drop(pid); post({ t: 'kill', pid });
+    if (typeof K.program_killed === 'function') call(() => K.program_killed(p.id));
+    return true;
+  };
+  const prop = (p, k) => p && Object.hasOwn(p.props, k) ? p.props[k] : undefined;
+  // jailbreak dá acesso total, menos mudar as próprias propriedades
+  const scoped = p => {
+    const guard = fn => (id, ...r) => {
+      if (p.id !== undefined && id === p.id) throw new Error('o processo não pode mudar as próprias propriedades');
+      return fn(id, ...r);
+    };
+    return Object.freeze({ ...api, set_prop: guard(api.set_prop), del_prop: guard(api.del_prop) });
+  };
+
+  function execute(code, { id = 0, mode = 'sync', props = {} } = {}) {
+    code = check(code);
+    if (id !== 0 && !(Number.isInteger(id) && id >= 1)) throw new Error('id deve ser inteiro >= 1');
+    if (mode === 'async') {
+      const pid = ++nextReq;
+      cursor(id || 'p' + pid);
+      table.set(pid, { id: id || undefined, t0: Date.now(), jb: false, props: { ...props }, async: true });
+      post({ t: 'spawn', pid, code, id });
+      return { pid, kill: () => kill(pid) };
+    }
+    const pid = ++nextReq, me = { id: id || undefined, t0: Date.now(), jb: false, props: { ...props }, async: false };
+    table.set(pid, me);
+    const get_prop = k => prop(me, k);
+    const syscall = (name, ...args) => revive(K.syscall(norm(name), args, id));
+    let ok = false;
+    const jailbreak = async () => {
+      if (ok) return scoped(me);
+      paused++; // programa sync: os frames esperam a resposta
+      ok = await ask(id);
+      paused--;
+      me.jb = ok;
+      return ok ? scoped(me) : false;
+    };
+    // com jailbreak off a função nem existe no programa
+    const mine = id ? cursor(id) : { n: mark };
+    const input_buffer = () => readInput(mine);
+    const names = ['syscall', 'input_buffer', 'get_prop', ...(JB ? ['jailbreak'] : [])];
+    const values = [syscall, input_buffer, get_prop, ...(JB ? [jailbreak] : [])];
+    let r;
+    try { return r = new Function(...names, '"use strict";\n' + code).apply(undefined, values); }
+    finally {
+      if (r && typeof r.then === 'function') r.then(() => table.delete(pid), e => { table.delete(pid); fail(e); });
+      else table.delete(pid);
+    }
+  }
+
+  const api = ({
+    reboot: () => power('reboot'),
+    shutdown: () => power('shutdown'),
+    get_disk: n => D[n] ? api['disk' + n] : null,
+    list_disks: () => D.map((_, n) => names['disk' + n] ? [names['disk' + n], n, 'disk' + n] : ['disk' + n, n]),
+    rename_disk(id, name) {
+      if (!/^disk\d+$/.test(id) || !api[id]) throw new Error('disco inexistente: ' + id);
+      names[id] = String(name).trim().slice(0, 30);
+      if (!names[id] || names[id] === id) delete names[id]; // volta ao nome de sistema
+      post({ t: 'names', names });
+    },
+    ram: Object.freeze({
+      size: () => ram.length,
+      read(addr, len) {
+        range(addr, len ?? 1, ram.length);
+        return len === undefined ? ram[addr] : ram.slice(addr, addr + len);
+      },
+      write(addr, value) {
+        const b = typeof value === 'number' ? [value] : value;
+        range(addr, b.length, ram.length); ram.set(b, addr);
+      }
+    }),
+    execute,
+    ps_programs: () => [...table.values()].map(p => [p.id, Date.now() - p.t0, p.jb, { ...p.props }]),
+    kill_program: id => find(id).map(([pid]) => kill(pid)).includes(true),
+    set_prop(id, key, value) {
+      const all = find(id);
+      for (const [, p] of all) p.props = { ...p.props, [key]: structuredClone(value) };
+      return all.length > 0;
+    },
+    del_prop(id, key) {
+      let done = false;
+      for (const [, p] of find(id)) if (Object.hasOwn(p.props, key)) done = delete p.props[key];
+      return done;
+    },
+    get_prop: (id, key) => prop(find(id)[0]?.[1], key),
+    fetch: realFetch,
+    download(name, content) {
+      if (Date.now() - lastDl < 500) return false; // evita enxurrada de downloads
+      lastDl = Date.now();
+      post({ t: 'download', name: String(name), d: typeof content === 'string' ? new TextEncoder().encode(content) : Uint8Array.from(content) });
+      return true;
+    },
+    get jailbreak() { return JB; },
+    screen(raw) {
+      if (raw.length !== W * H * 4) throw new RangeError('imagem raw RGBA deve ter ' + W * H * 4 + ' bytes');
+      post({ t: 'raw', d: Uint8ClampedArray.from(raw) });
+    },
+    screen_size: () => ({ width: W, height: H }),
+    screen_html: html => post({ t: 'html', s: String(html) }),
+    input_buffer: () => queue.splice(0)
+  });
+
+  function boot(m) {
+    ({ W, H } = m);
+    JB = m.jb === true;
+    ram = new Uint8Array(m.ram);
+    disk = new Uint8Array(m.size);
+    if (m.data) disk.set(m.data.subarray(0, m.size));
+    D = [disk, ...m.extra];
+    names = m.names || {};
+    D.forEach((_, n) => { api['disk' + n] = diskApi(n); });
+    api.disk = api.disk0;
+    try {
+      const Kernel = new Function('system32', 'fetch', '"use strict";\n' + check(m.code) + '\nreturn Kernel;')(api, realFetch);
+      K = new Kernel();
+      for (const f of ['init', 'frame', 'fatal', 'syscall'])
+        if (typeof K[f] !== 'function') throw new Error('falta a função ' + f);
+    } catch (e) { return panic(e); }
+    console.log(K.name + ' ' + K.version + ' iniciando');
+    const loop = () => { if (dead) return; if (!paused) { syncUpload(); mark = frameStart; frameStart = total; call(() => K.frame()); } later(loop, Math.max(1, +K.fps || 16)); };
+    try {
+      const r = K.init();
+      if (r && r.then) r.then(loop, fail); else loop();
+    } catch (e) { fail(e); }
+  }
+
+  function program(m) {
+    const rpc = (t, extra) => new Promise((ok, no) => {
+      const rid = ++nextReq;
+      waiting.set(rid, { ok, no });
+      post({ ...extra, t, rid });
+    });
+    const syscall = (name, ...args) => rpc('sys', { name, args }).then(revive);
+    const input_buffer = () => rpc('inp', {});
+    const get_prop = k => rpc('prop', { k });
+    const remote = path => (...args) => rpc('api', { path, args });
+    const group = (g, names) => Object.fromEntries(names.map(n => [n, remote(g + n)]));
+    const proxy = {
+      ...group('', ['reboot', 'shutdown', 'screen', 'screen_size', 'screen_html', 'input_buffer', 'download', 'ps_programs', 'kill_program', 'set_prop', 'del_prop', 'get_prop']),
+      ...Object.fromEntries(['disk', ...Array.from({ length: 16 }, (_, n) => 'disk' + n)].map(d => [d, group(d + '.', ['reset', 'storage_size', 'read', 'write'])])),
+      get_disk: n => group('disk' + Number(n) + '.', ['reset', 'storage_size', 'read', 'write']),
+      list_disks: remote('list_disks'), rename_disk: remote('rename_disk'),
+      ram: group('ram.', ['size', 'read', 'write']),
+      execute: async (...a) => {
+        const r = await remote('execute')(...a);
+        return r && r.spawned ? { pid: r.pid, kill: () => remote('kill')(r.pid) } : r;
+      },
+      fetch: realFetch,
+      jailbreak: true
+    };
+    const jailbreak = async () => (await rpc('jb', {})) ? proxy : false;
+    Promise.resolve()
+      .then(() => new Async('syscall', 'input_buffer', 'get_prop', ...(m.jb ? ['jailbreak'] : []), '"use strict";\n' + m.code)
+        .apply(undefined, [syscall, input_buffer, get_prop, ...(m.jb ? [jailbreak] : [])]))
+      .catch(e => console.log('programa ' + m.id + ': ' + fmt(e)))
+      .then(() => post({ t: 'exit' }));
+  }
+
+  listen('error', e => { e.preventDefault(); if (K) fail(e.error || e.message); });
+  listen('unhandledrejection', e => { e.preventDefault(); if (K) fail(e.reason); });
+  listen('message', async ({ data: m }) => {
+    if (m.t === 'boot') boot(m);
+    else if (m.t === 'prog') program(m);
+    else if (m.t === 'ping') post({ t: 'pong' });
+    else if (m.t === 'input') {
+      queue.push(m.e); if (queue.length > 256) queue.shift();
+      events.push(m.e); total++; if (events.length > 256) events.shift();
+    }
+    else if (m.t === 'upload') {
+      const n = m.n;
+      if (!dead && K.accept_upload === true && typeof K.fileupload === 'function' && D[n])
+        call(() => K.fileupload(m.name, m.content, Object.freeze({ display_name: names['disk' + n] || undefined, number: n, system_name: 'disk' + n })));
+    }
+    else if (m.t === 'inp') post({ t: 'relay', pid: m.pid, rid: m.rid, v: readInput(cursor(m.id || 'p' + m.pid)) });
+    else if (m.t === 'hw') {
+      const mem = m.dev === 'ram' ? ram : D[+m.dev];
+      if (!mem) return;
+      if (m.bytes && m.addr + m.bytes.length <= mem.length) {
+        mem.set(m.bytes, m.addr);
+        if (m.dev !== 'ram') touch(+m.dev);
+      }
+      post({ t: 'hw', dev: m.dev, addr: m.addr, data: mem.slice(m.addr, m.addr + 128) });
+    }
+    else if (m.t === 'gone') drop(m.pid);
+    else if (m.t === 'prop') post({ t: 'relay', pid: m.pid, rid: m.rid, v: prop(table.get(m.pid), m.k) });
+    else if (m.t === 'ret') {
+      const p = waiting.get(m.rid); waiting.delete(m.rid);
+      if (p) m.err ? p.no(new Error(m.err)) : p.ok(m.v);
+    }
+    else if (m.t === 'sys') {
+      const res = { t: 'relay', pid: m.pid, rid: m.rid };
+      try { res.v = await K.syscall(norm(m.name), m.args, m.id); post(res); }
+      catch (e) { post({ t: 'relay', pid: m.pid, rid: m.rid, err: fmt(e) }); }
+    }
+    else if (m.t === 'answer') { asks.get(m.q)?.(m.ok === true); asks.delete(m.q); }
+    else if (m.t === 'jb') {
+      const ok = JB && (granted.has(m.pid) || await ask(m.id));
+      if (ok) { granted.add(m.pid); if (table.has(m.pid)) table.get(m.pid).jb = true; }
+      post({ t: 'relay', pid: m.pid, rid: m.rid, v: ok });
+    }
+    else if (m.t === 'api') {
+      const res = { t: 'relay', pid: m.pid, rid: m.rid };
+      try {
+        if (!granted.has(m.pid)) throw new Error('sem jailbreak');
+        let v;
+        const own = table.get(m.pid)?.id;
+        if (/^(set|del)_prop$/.test(m.path) && own !== undefined && m.args[0] === own) throw new Error('o processo não pode mudar as próprias propriedades');
+        if (m.path === 'kill') kill(m.args[0]);
+        else {
+          const [a, b] = m.path.split('.');
+          v = await (b ? api[a][b] : api[a])(...m.args);
+          if (a === 'execute' && v && v.kill) v = { spawned: true, pid: v.pid };
+        }
+        post({ ...res, v });
+      } catch (e) { post({ ...res, err: fmt(e) }); }
+    }
+    else if (m.t === 'fatal') fail(new Error('erro fatal forçado pelo usuário'));
+    else if (m.t === 'click' && !dead) {
+      if (m.fn === 'system32.reboot') api.reboot();
+      else if (m.fn === 'system32.shutdown') api.shutdown();
+      else if (m.fn !== 'constructor' && typeof K[m.fn] === 'function') call(() => K[m.fn](...m.args));
+    }
+    else if (m.t === 'click' && /reboot$/.test(m.fn)) api.reboot(); // tela de fatal
+  });
+}
+
+const $ = id => document.getElementById(id);
+const DEMO = $('demoKernel').textContent;
+const url = URL.createObjectURL(new Blob(['(' + sandbox + ')()'], { type: 'text/javascript' }));
+const fresh = () => ({ id: Date.now(), name: 'Sistema', ram: 65536, disk: 4096, w: 320, h: 240, code: DEMO, jb: false });
+let list = [], cur, kernel, timer, pending = 0;
+const progs = new Map();
+try { list = JSON.parse(localStorage.getItem('s32')) || []; } catch {}
+if (!list.length) list = [fresh()];
+const persist = () => { try { localStorage.setItem('s32', JSON.stringify(list)); } catch { log('não foi possível salvar neste navegador'); } };
+const disks = {};
+const loadDisk = id => { try { return disks[id] || Uint8Array.from(atob(localStorage.getItem('s32d' + id) || ''), c => c.charCodeAt(0)); } catch { return disks[id]; } };
+function saveDisk(id, d) {
+  disks[id] = d;
+  try {
+    let s = '', end = d.length;
+    while (end && !d[end - 1]) end--;
+    for (let i = 0; i < end; i += 8192) s += String.fromCharCode(...d.subarray(i, Math.min(end, i + 8192)));
+    localStorage.setItem('s32d' + id, btoa(s));
+  } catch { log('disco grande demais para persistir: vale só até fechar a página'); }
+}
+function log(s) { const l = $('log'); l.textContent = (l.textContent + s + '\n').slice(-4000); l.scrollTop = l.scrollHeight; }
+
+function stop(status = 'desligado') {
+  kernel?.terminate(); kernel = null; $('upr').hidden = true;
+  progs.forEach(p => p.terminate()); progs.clear();
+  clearInterval(timer);
+  starting++;
+  asks = []; showAsk();
+  $('st').textContent = status;
+  $('html').replaceChildren();
+  $('cv').getContext('2d').clearRect(0, 0, cur.w, cur.h);
+}
+function errorScreen(msg) {
+  stop('erro'); log(msg);
+  const h = document.createElement('h2'), b = document.createElement('button');
+  h.textContent = 'error'; b.textContent = 'reboot'; b.onclick = start;
+  $('html').replaceChildren(h, b);
+}
+let starting = 0;
+async function start() {
+  stop('ligado');
+  $('log').textContent = '';
+  const sys = cur, token = ++starting;
+  const extra = await getExtras(sys.id);
+  if (sys !== cur || token !== starting) return;
+  try { kernel = new Worker(url); } catch (e) { return errorScreen(String(e)); }
+  const k = kernel;
+  k.onerror = e => errorScreen(e.message || 'o worker falhou');
+  k.onmessage = ({ data: m }) => {
+    if (k !== kernel) return;
+    if (m.t === 'pong') pending = 0;
+    else if (m.t === 'log') log(m.s);
+    else if (m.t === 'disk') { if (m.n) { extras[sys.id][m.n - 1] = m.d; saveExtras(sys.id); } else saveDisk(sys.id, m.d); }
+    else if (m.t === 'names') { sys.names = m.names; persist(); hwDevs(); }
+    else if (m.t === 'raw') { $('html').replaceChildren(); $('cv').getContext('2d').putImageData(new ImageData(m.d, sys.w, sys.h), 0, 0); }
+    else if (m.t === 'html') render(m.s);
+    else if (m.t === 'reboot') start();
+    else if (m.t === 'shutdown') stop();
+    else if (m.t === 'panic') errorScreen(m.s);
+    else if (m.t === 'spawn') spawn(m);
+    else if (m.t === 'hw') hwShow(m);
+    else if (m.t === 'upl') $('upr').hidden = !m.on;
+    else if (m.t === 'download') {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([m.d])); a.download = m.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      log('download: ' + m.name);
+    }
+    else if (m.t === 'ask') { asks.push({ k, q: m.q, id: m.id }); showAsk(); }
+    else if (m.t === 'kill') { progs.get(m.pid)?.terminate(); progs.delete(m.pid); }
+    else if (m.t === 'relay') progs.get(m.pid)?.postMessage({ ...m, t: 'ret' });
+  };
+  k.postMessage({ t: 'boot', code: sys.code, ram: sys.ram, size: sys.disk, W: sys.w, H: sys.h, jb: !!sys.jb, data: loadDisk(sys.id), extra, names: sys.names });
+  pending = 0;
+  timer = setInterval(() => {
+    if (document.hidden) return;
+    if (++pending > 5) errorScreen('kernel travado (loop sem fim?)');
+    else k.postMessage({ t: 'ping' });
+  }, 1000);
+}
+function spawn({ pid, code, id }) {
+  const p = new Worker(url);
+  progs.set(pid, p);
+  p.onmessage = ({ data: m }) => {
+    if (m.t === 'log') log(m.s);
+    else if (m.t === 'exit') { p.terminate(); progs.delete(pid); kernel?.postMessage({ t: 'gone', pid }); }
+    else if (['sys', 'jb', 'api', 'inp', 'prop'].includes(m.t)) kernel?.postMessage({ ...m, pid, id });
+  };
+  p.postMessage({ t: 'prog', code, id, jb: !!cur.jb });
+}
+
+// Copia só tags e atributos seguros; onclick vira mensagem para o kernel
+const TAGS = /^(div|span|p|h[1-6]|button|b|i|u|em|strong|small|br|hr|ul|ol|li|table|tbody|thead|tr|td|th|pre|code|center)$/;
+let lastHtml;
+function clean(src, dst) {
+  for (const n of src.childNodes) {
+    if (n.nodeType === 3) dst.append(n.textContent);
+    else if (n.nodeType === 1 && TAGS.test(n.localName)) {
+      const el = document.createElement(n.localName);
+      if (n.hasAttribute('style')) el.setAttribute('style', n.getAttribute('style'));
+      const m = (n.getAttribute('onclick') || '').match(/^\s*(system32\.(?:reboot|shutdown)|(?:(?:kernel|this)\.)?\w+)\((.*)\)\s*;?\s*$/);
+      if (m) el.onclick = () => {
+        let args = [];
+        try { args = JSON.parse('[' + m[2].replace(/'/g, '"') + ']'); } catch { return log('onclick: argumentos inválidos'); }
+        kernel?.postMessage({ t: 'click', fn: m[1].replace(/^(kernel|this)\./, ''), args });
+      };
+      if (n.hasAttribute('data-win')) el.setAttribute('data-win', n.getAttribute('data-win'));
+      clean(n, el); dst.append(el);
+    }
+  }
+}
+let down = false, later;
+// janelas: a página move o elemento ao vivo e informa o kernel ao soltar
+$('view').addEventListener('pointerdown', e => {
+  const h = e.target.closest('[data-win="move"],[data-win="size"]');
+  if (!h || e.target.closest('button')) return;
+  const box = h.closest('[data-win="box"]'), a = box.parentElement.getBoundingClientRect(), r = box.getBoundingClientRect();
+  const size = h.dataset.win === 'size', clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+  let x = (r.left - a.left) / a.width * 100, y = (r.top - a.top) / a.height * 100, w = r.width / a.width * 100, ht = r.height / a.height * 100;
+  const x0 = x, y0 = y, w0 = w, h0 = ht;
+  const move = m => {
+    const dx = (m.clientX - e.clientX) / a.width * 100, dy = (m.clientY - e.clientY) / a.height * 100;
+    if (size) { w = clamp(w0 + dx, 30, 100 - x0); ht = clamp(h0 + dy, 25, 100 - y0); }
+    else { x = clamp(x0 + dx, 20 - w0, 80); y = clamp(y0 + dy, 0, 88); }
+    Object.assign(box.style, { left: x + '%', top: y + '%', width: w + '%', height: ht + '%' });
+  };
+  const end = () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
+    kernel?.postMessage({ t: 'click', fn: 'winRect', args: [x, y, w, ht].map(v => Math.round(v * 10) / 10) });
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+});
+$('view').addEventListener('pointerdown', () => { down = true; });
+for (const type of ['pointerup', 'pointercancel'])
+  addEventListener(type, () => setTimeout(() => { down = false; if (later && kernel) render(later); later = null; }, 50));
+function render(s) {
+  if (down) { later = s; return; }
+  if (s === lastHtml && $('html').firstChild) return; // evita recriar botões a cada frame
+  lastHtml = s;
+  const box = document.createDocumentFragment();
+  clean(new DOMParser().parseFromString(s, 'text/html').body, box);
+  $('html').replaceChildren(box);
+}
+
+const send = e => kernel?.postMessage({ t: 'input', e });
+for (const type of ['pointerdown', 'pointermove', 'pointerup'])
+  $('view').addEventListener(type, e => {
+    const r = $('view').getBoundingClientRect();
+    send({ type: (e.pointerType === 'touch' ? 'touch' : 'mouse') + type.slice(7), x: Math.floor((e.clientX - r.left) * cur.w / r.width), y: Math.floor((e.clientY - r.top) * cur.h / r.height), button: e.button });
+  });
+// escuta no documento: o foco se perde quando a tela do sistema é redesenhada
+for (const type of ['keydown', 'keyup'])
+  document.addEventListener(type, e => {
+    if (!kernel || e.target.closest?.('input,textarea,select')) return;
+    send({ type, key: e.key, code: e.code });
+    if (e.key === 'Backspace' || e.key === ' ' || e.key.startsWith('Arrow')) e.preventDefault();
+  });
+// o campo guarda só um espaço, com o cursor no fim; o tipo password evita a composição de palavras do Android
+const press = key => { for (const type of ['keydown', 'keyup']) send({ type, key, code: '' }); };
+const resetKbd = () => { $('kbd').value = ' '; try { $('kbd').setSelectionRange(1, 1); } catch {} };
+resetKbd();
+$('kbd').addEventListener('focus', () => setTimeout(resetKbd));
+$('kbd').addEventListener('input', () => {
+  const v = $('kbd').value;
+  if (!v) press('Backspace');
+  else for (const ch of v[0] === ' ' ? v.slice(1) : v.endsWith(' ') ? v.slice(0, -1) : v) press(ch);
+  resetKbd();
+});
+$('kbd').addEventListener('keydown', e => {
+  if (e.key.length > 1 && e.key !== 'Backspace' && e.key !== 'Unidentified') press(e.key);
+});
+$('kb').onclick = () => $('kbd').focus();
+
+// telas maiores que o monitor são desenhadas no tamanho real e reduzidas
+function fit() {
+  const scale = $('view').clientWidth / cur.w;
+  $('html').style.cssText = scale < 1 ? `width:${cur.w}px;height:${cur.h}px;transform:scale(${scale});transform-origin:0 0` : '';
+}
+new ResizeObserver(() => cur && fit()).observe($('view'));
+const big = skin => skin.win || skin.distro;
+function show() {
+  $('sel').replaceChildren(...list.map(s => new Option(s.name, s.id, false, s === cur)));
+  $('nm').value = cur.name; $('code').value = cur.code;
+  for (const k of ['ram', 'disk', 'w', 'h']) $(k).value = cur[k];
+  $('jbk').value = cur.jb ? '1' : '';
+  hwDevs();
+  getExtras(cur.id).then(hwDevs);
+  $('cv').width = cur.w; $('cv').height = cur.h;
+  $('view').style.aspectRatio = cur.w + '/' + cur.h;
+  $('view').style.setProperty('--ar', cur.w / cur.h);
+  fit();
+}
+function select(s) { cur = s; stop(); $('log').textContent = ''; show(); }
+$('sel').onchange = e => select(list.find(s => s.id == e.target.value));
+$('novo').onclick = () => { const s = fresh(); s.name += ' ' + (list.length + 1); list.push(s); persist(); select(s); };
+let armed;
+$('del').onclick = () => {
+  if (!armed) { $('del').textContent = 'Confirmar exclusão'; armed = setTimeout(() => { armed = 0; $('del').textContent = 'Excluir'; }, 3000); return; }
+  clearTimeout(armed); armed = 0; $('del').textContent = 'Excluir';
+  stop(); try { localStorage.removeItem('s32d' + cur.id); } catch {}
+  extras[cur.id] = []; saveExtras(cur.id);
+  list = list.filter(s => s !== cur); if (!list.length) list = [fresh()];
+  persist(); select(list[0]);
+};
+$('save').onclick = () => {
+  const num = (k, max) => Math.min(max, Math.max(1, Math.floor(+$(k).value) || 1));
+  stop();
+  Object.assign(cur, { name: $('nm').value || 'Sistema', code: $('code').value, ram: num('ram', 67108864), disk: num('disk', 16777216), w: num('w', 4000), h: num('h', 4000), jb: !!$('jbk').value });
+  persist(); show(); start();
+};
+$('demo').onclick = () => {
+  const s = SAMPLES.find(([name]) => name === cur.name);
+  $('code').value = s ? sampleCode(...s) : DEMO;
+  if (s && big(s[1])) { $('w').value = 960; $('h').value = 600; }
+  if (s?.[1].win) $('ram').value = Math.max(+$('ram').value, 8388608);
+  if (s?.[1].fs) $('disk').value = Math.max(+$('disk').value, 4194304);
+};
+function sampleCode(name, skin) {
+  const code = OS.replace('__SKIN__', JSON.stringify({ name, ...skin }));
+  if (!skin.fs) return code;
+  const full = code.replace('class Kernel', 'class Base') + $('fsKernel').textContent;
+  return skin.win || skin.distro ? full.replace('class Kernel extends Base', 'class FS extends Base') + $('extKernel').textContent : full;
+}
+$('load').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const f = $('file').files[0], sys = cur;
+  $('file').value = '';
+  if (!f) return;
+  if (f.size > 1048576) return log('arquivo grande demais (máximo 1 MB)');
+  try {
+    const text = await f.text();
+    if (sys !== cur) return;
+    $('code').value = text;
+    $('save').click();
+    log('kernel carregado de ' + f.name);
+    $('log').scrollIntoView({ block: 'nearest' });
+  } catch { log('não foi possível ler o arquivo'); }
+};
+let asks = [];
+function showAsk() {
+  const a = asks[0];
+  $('ask').hidden = !a;
+  if (a) $('asktxt').textContent = `O programa ${a.id || 'sem id'} em “${cur.name}” quer jailbreak: acesso total ao kernel (disco, RAM, tela, energia e rede).`;
+}
+function answer(ok) {
+  const a = asks.shift();
+  a?.k.postMessage({ t: 'answer', q: a.q, ok });
+  showAsk();
+}
+$('yes').onclick = () => answer(true);
+$('no').onclick = () => answer(false);
+function full(on) {
+  document.body.classList.toggle('full', on);
+  try {
+    const r = on ? document.documentElement.requestFullscreen?.() : document.fullscreenElement && document.exitFullscreen();
+    r?.catch?.(() => {});
+  } catch {}
+}
+$('fs').onclick = () => full(true);
+$('fsx').onclick = () => full(false);
+$('kb2').onclick = () => $('kbd').focus();
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) document.body.classList.remove('full'); });
+const extras = {};
+const idb = new Promise((ok, no) => {
+  const r = indexedDB.open('s32', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('d');
+  r.onsuccess = () => ok(r.result);
+  r.onerror = no;
+});
+idb.catch(() => {});
+async function getExtras(id) {
+  if (!extras[id]) {
+    let v;
+    try {
+      const db = await idb;
+      v = await new Promise((ok, no) => { const q = db.transaction('d').objectStore('d').get(id); q.onsuccess = () => ok(q.result); q.onerror = no; });
+    } catch {}
+    extras[id] ||= v || [];
+  }
+  return extras[id];
+}
+async function saveExtras(id) {
+  try { (await idb).transaction('d', 'readwrite').objectStore('d').put(extras[id], id); }
+  catch { log('não foi possível salvar os discos extras'); }
+}
+const devSize = dev => dev === 'ram' ? cur.ram : +dev ? extras[cur.id]?.[dev - 1]?.length || 0 : cur.disk;
+function diskData(n) {
+  if (n) return extras[cur.id][n - 1].slice();
+  const d = new Uint8Array(cur.disk), saved = loadDisk(cur.id);
+  if (saved) d.set(saved.subarray(0, cur.disk));
+  return d;
+}
+function hwDevs() {
+  const old = $('dev').value || '0', count = 1 + (extras[cur.id]?.length || 0);
+  $('dev').replaceChildren(...Array.from({ length: count }, (_, n) => new Option(cur.names?.['disk' + n] ? `${cur.names['disk' + n]}(disk${n})` : 'disk' + n, n)), new Option('RAM', 'ram'));
+  const up = $('upd').value;
+  $('upd').replaceChildren(...[...$('dev').options].slice(0, -1).map(o => new Option(o.text, o.value)));
+  if (+up < count) $('upd').value = up || '0';
+  $('dev').value = old === 'ram' || +old < count ? old : '0';
+  hw();
+}
+async function addDisk(data) {
+  const sys = cur, list = await getExtras(sys.id);
+  if (sys !== cur) return;
+  if (list.length >= 15) return log('limite de 16 discos');
+  stop(); list.push(data); await saveExtras(sys.id);
+  hwDevs(); $('dev').value = list.length; $('addr').value = 0; hw();
+  log('disk' + list.length + ' criado (' + human(data.length) + '). Ligue o sistema.');
+}
+$('add').onclick = () => {
+  const m = $('nsize').value.trim().match(/^(\d+)\s*(B|KB|MB)?$/i);
+  const n = m && m[1] * ({ KB: 1024, MB: 1048576 }[(m[2] || '').toUpperCase()] || 1);
+  if (!n || n > 67108864) return log('tamanho inválido: use algo como 64 KB (máximo 64 MB)');
+  addDisk(new Uint8Array(n));
+};
+$('imp').onclick = () => $('img').click();
+$('img').onchange = async () => {
+  const f = $('img').files[0];
+  $('img').value = '';
+  if (!f) return;
+  if (!f.size || f.size > 67108864) return log('a imagem deve ter até 64 MB');
+  addDisk(new Uint8Array(await f.arrayBuffer()));
+};
+$('exp').onclick = () => {
+  const n = $('dev').value;
+  if (n === 'ram') return log('escolha um disco');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([diskData(+n)]));
+  a.download = 'disk' + n + '.img';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+let rmArmed = null;
+$('rm').onclick = () => {
+  const n = $('dev').value;
+  if (!+n) return log('só discos secundários podem ser excluídos');
+  if (rmArmed !== n) { rmArmed = n; return log('toque de novo para excluir disk' + n); }
+  rmArmed = null; stop();
+  extras[cur.id].splice(n - 1, 1);
+  const old = cur.names || {};
+  cur.names = {};
+  for (const [key, name] of Object.entries(old)) {
+    const i = +key.slice(4);
+    if (i !== +n) cur.names['disk' + (i > n ? i - 1 : i)] = name;
+  }
+  persist(); saveExtras(cur.id); hwDevs();
+};
+const human = n => {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return +n.toFixed(2) + ' ' + units[i];
+};
+function hwShow({ dev, addr, data }) {
+  if (dev !== $('dev').value) return;
+  // títulos na mesma fonte das linhas, para ficarem em cima de cada coluna
+  const rows = [(dev === 'ram' ? 'Endereço' : 'Posição').padEnd(9) + 'Bytes'.padEnd(23) + ' Texto'];
+  for (let i = 0; i < data.length; i += 8) {
+    const part = [...data.subarray(i, i + 8)];
+    rows.push((addr + i).toString(16).padStart(6, '0') + '   ' +
+      part.map(b => b.toString(16).padStart(2, '0')).join(' ').padEnd(23) + ' ' +
+      part.map(b => b > 31 && b < 127 ? String.fromCharCode(b) : '.').join(''));
+  }
+  $('dump').textContent = rows.join('\n');
+}
+function hw(bytes) {
+  $('sizes').textContent = `RAM: ${human(cur.ram)} · Disco: ${human(cur.disk)}`;
+  if ($('hw').hidden) return;
+  const dev = $('dev').value, size = devSize(dev);
+  const label = dev === 'ram' ? 'Endereço' : 'Posição';
+  $('addr').setAttribute('aria-label', label);
+  const addr = Number($('addr').value.trim() || 0);
+  if (!Number.isInteger(addr) || addr < 0 || addr >= size) { $('dump').textContent = label.toLowerCase() + ': valor inválido'; return; }
+  if (bytes && addr + bytes.length > size) return log('os dados passam do fim do dispositivo');
+  if (kernel) return kernel.postMessage({ t: 'hw', dev, addr, bytes });
+  if (dev === 'ram') { $('dump').textContent = 'A RAM está vazia. Ligue o sistema.'; return; }
+  const d = diskData(+dev);
+  if (bytes) {
+    d.set(bytes, addr);
+    if (+dev) { extras[cur.id][dev - 1] = d; saveExtras(cur.id); } else saveDisk(cur.id, d);
+  }
+  hwShow({ dev, addr, data: d.slice(addr, addr + 128) });
+}
+function page(step) {
+  const size = devSize($('dev').value);
+  const next = (Number($('addr').value) || 0) + step;
+  $('addr').value = Math.max(0, Math.min(next, size - 1));
+  hw();
+}
+$('hwb').onclick = () => {
+  const open = $('hw').hidden;
+  $('hw').hidden = !open;
+  $('hw').style.display = open ? 'flex' : 'none';
+  $('hw').style.flexDirection = 'column';
+  $('hw').style.gap = '8px';
+  hw();
+};
+$('see').onclick = $('addr').onchange = () => hw();
+$('dev').onchange = () => { $('addr').value = 0; hw(); };
+$('prev').onclick = () => page(-128);
+$('next').onclick = () => page(128);
+$('put').onclick = () => {
+  const text = $('data').value;
+  if ($('fmt').value === 'txt') { if (text) hw(new TextEncoder().encode(text)); return; }
+  const hex = text.replace(/\s/g, '');
+  if (!/^([0-9a-f]{2})+$/i.test(hex)) return log('hex inválido: use pares, como 48 65 6C');
+  hw(Uint8Array.from(hex.match(/../g), h => parseInt(h, 16)));
+};
+$('upb').onclick = () => $('upf').click();
+$('upf').onchange = async () => {
+  const f = $('upf').files[0], k = kernel;
+  $('upf').value = '';
+  if (!f || !k) return;
+  if (f.size > 16777216) return log('arquivo grande demais (máximo 16 MB)');
+  const content = new Uint8Array(await f.arrayBuffer());
+  k.postMessage({ t: 'upload', name: f.name, content, n: +$('upd').value });
+};
+const docTab = p => { $('doctk').hidden = p; $('doctp').hidden = !p; $('dock').className = p ? '' : 'pri'; $('docp').className = p ? 'pri' : ''; };
+$('docb').onclick = () => { $('doc').hidden = false; };
+$('docx').onclick = () => { $('doc').hidden = true; };
+$('dock').onclick = () => docTab(false);
+$('docp').onclick = () => docTab(true);
+$('on').onclick = start;
+$('off').onclick = () => stop();
+$('fatal').onclick = () => kernel ? kernel.postMessage({ t: 'fatal' }) : log('ligue o sistema primeiro');
+
+// sistemas de exemplo: o mesmo kernel base com aparências diferentes
+const OS = $('osKernel').textContent;
+const SAMPLES = [
+  ['Windows 7 (estilo)', { wall: 'linear-gradient(160deg,#1d6fb8,#7cc4ee)', bar: '#1c3f66dd', start: 'Iniciar', radius: 8, fs: true, win: true }],
+  ['Windows 10 realista (estilo)', { wall: 'linear-gradient(135deg,#06172e,#1464a5)', bar: '#101214', start: 'Iniciar', radius: 0, real: true, fs: true, win: true }],
+  ['Android (estilo)', { wall: 'linear-gradient(#14532d,#4ade80)', bar: '#0008', radius: 18, mobile: true, fs: true }],
+  ['Android realista (estilo)', { wall: 'linear-gradient(#1e1b4b,#be7ac1)', bar: '#0008', radius: 24, mobile: true, real: true, fs: true }],
+  ['ChromeOS (estilo)', { wall: 'linear-gradient(150deg,#335c67,#e09f3e)', bar: '#202124ee', start: '◯', radius: 14, center: true, real: true }],
+  ['Linux Ubuntu (estilo)', { wall: 'linear-gradient(135deg,#3d0c36,#c2541f)', bar: '#24101fee', start: 'Atividades', radius: 10, real: true, fs: true, distro: 'ubuntu' }],
+  ['Linux NixOS (estilo)', { wall: 'linear-gradient(135deg,#111c3a,#3f7fb5)', bar: '#141b2eee', start: 'Menu', radius: 4, real: true, fs: true, distro: 'nixos' }]
+];
+try {
+  const have = +localStorage.getItem('s32exn') || (localStorage.getItem('s32ex') ? 5 : 0);
+  if (have < SAMPLES.length) {
+    SAMPLES.slice(have).forEach(([name, skin], i) => list.push({ ...fresh(), id: Date.now() + i + 1, name,
+      w: skin.mobile ? 360 : big(skin) ? 960 : 640, h: skin.mobile ? 640 : big(skin) ? 600 : 420, disk: skin.fs ? 4194304 : 4096, ram: skin.win ? 8388608 : 65536,
+      code: sampleCode(name, skin) }));
+    persist();
+    localStorage.setItem('s32exn', SAMPLES.length);
+  }
+} catch {}
+// exemplos salvos com kernel sem upload são atualizados sozinhos (o código antigo fica em s32bak<id>)
+for (const sys of list) {
+  const sample = SAMPLES.find(([name]) => name === sys.name);
+  if (!sample || sys.code.includes('(FF3)') && (!sample[1].fs || sys.code.includes('(PS2)')) && (!sample[1].win || sys.code.includes('(REG3)'))) continue;
+  try { localStorage.setItem('s32bak12' + sys.id, sys.code); } catch {}
+  sys.code = sampleCode(...sample);
+  if (sample[1].fs) sys.disk = Math.max(sys.disk, 4194304);
+  if (big(sample[1]) && sys.w === 640 && sys.h === 420) { sys.w = 960; sys.h = 600; }
+  persist();
+}
+select(list[0]);
+</script>
+</body>
+</html>
