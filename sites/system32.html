@@ -24,6 +24,7 @@ button{cursor:pointer;border-bottom-width:3px}
 #view canvas,#html{position:absolute;inset:0;width:100%;height:100%}
 #view canvas{image-rendering:pixelated}
 #html{overflow:auto;padding:10px}
+#html:empty,#html [data-win=move],#html [data-win=size]{touch-action:none}
 #html button{color:#fff;background:#27304a;border-color:#69759a;margin:3px}
 label{display:flex;flex-direction:column;font-size:13px;gap:3px;flex:1;min-width:90px}
 input{width:100%}
@@ -31,10 +32,12 @@ textarea,pre{font:12px/1.5 'IBM Plex Mono',monospace}
 textarea{width:100%;height:340px;white-space:pre;tab-size:2}
 pre{margin:0;max-height:120px;overflow:auto;background:var(--panel);padding:8px;white-space:pre-wrap}
 #kbd{width:1px;height:1px;opacity:0;position:absolute;left:-99px}
-#bar{display:none}
-body.full #bezel{position:fixed;inset:0;z-index:5;border-radius:0;background:#000;display:flex;flex-direction:column;justify-content:center;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
-body.full #view{width:min(100vw,calc((100vh - 110px)*var(--ar)));flex:none}
-body.full #bar{display:flex;justify-content:center;gap:8px;padding-top:8px}
+#bar,#menu{display:none}
+body.full{overflow:hidden}
+body.full #bezel{position:fixed;inset:0;z-index:5;border-radius:0;background:#000;display:flex;flex-direction:column;justify-content:center;container-type:size;padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)}
+body.full #view{width:min(100vw,calc(100vh * var(--ar)));width:min(100cqw,calc(100cqh * var(--ar)));flex:none}
+body.full #menu{display:block;position:absolute;top:env(safe-area-inset-top,0);left:50%;transform:translateX(-50%);z-index:2;padding:0 14px;font-size:12px;line-height:16px;opacity:.5;color:#fff;background:#000;border-color:#888;border-radius:0 0 8px 8px}
+body.full #bar.on{display:flex;position:absolute;top:calc(env(safe-area-inset-top,0px) + 22px);left:50%;transform:translateX(-50%);z-index:2;gap:8px;white-space:nowrap}
 #ask{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;background:#0009;padding:16px}
 #ask[hidden]{display:none}
 #doc{position:fixed;inset:0;z-index:8;background:var(--bg);display:flex;flex-direction:column;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 12px) 12px 12px}
@@ -45,10 +48,10 @@ body.full #bar{display:flex;justify-content:center;gap:8px;padding-top:8px}
 </head>
 <body>
 <main>
-<h1>system32 <small style="font-size:14px">v17</small></h1>
+<h1>system32 <small style="font-size:14px">v19</small></h1>
 <div class="row"><select id="sel" aria-label="Sistema" style="flex:1"></select><button id="novo">Novo</button><button id="del">Excluir</button></div>
 <div id="upr" class="row" hidden><select id="upd" aria-label="Disco de destino"></select><button id="upb">Enviar arquivo</button><input id="upf" type="file" hidden></div>
-<div id="bezel"><div id="view" tabindex="0"><canvas id="cv"></canvas><div id="html"></div></div><div id="bar"><button id="kb2">Teclado</button><button id="fsx">Sair da tela cheia</button></div></div>
+<div id="bezel"><div id="view" tabindex="0"><canvas id="cv"></canvas><div id="html"></div></div><button id="menu" aria-label="Menu da tela cheia">⋯</button><div id="bar"><button id="kb2">Teclado</button><button id="fsx">Sair da tela cheia</button></div></div>
 <div class="row"><button id="on" class="pri">Ligar</button><button id="off">Desligar</button><button id="fatal">Forçar erro fatal</button><button id="kb">Teclado</button><button id="fs">Tela cheia</button><button id="hwb">Hardware editor</button><button id="docb">Documentação</button><span id="st">desligado</span><input id="kbd" type="password" autocapitalize="off" autocomplete="new-password"></div>
 <section id="hw" hidden style="display:none">
 <strong id="sizes"></strong>
@@ -2298,6 +2301,14 @@ $('view').addEventListener('pointerdown', e => {
   addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
 });
 $('view').addEventListener('pointerdown', () => { down = true; });
+// fora de áreas roláveis o dedo nunca vira rolagem (senão o navegador cancela o arraste)
+$('view').addEventListener('touchmove', e => {
+  for (let n = e.target.nodeType === 1 ? e.target : e.target.parentElement; n && n !== $('view'); n = n.parentElement) {
+    const c = getComputedStyle(n);
+    if ((/auto|scroll/.test(c.overflowY) && n.scrollHeight > n.clientHeight + 1) || (/auto|scroll/.test(c.overflowX) && n.scrollWidth > n.clientWidth + 1)) return;
+  }
+  if (e.cancelable) e.preventDefault();
+}, { passive: false });
 for (const type of ['pointerup', 'pointercancel'])
   addEventListener(type, () => setTimeout(() => { down = false; if (later && kernel) render(later); later = null; }, 50));
 function render(s) {
@@ -2417,6 +2428,7 @@ function answer(ok) {
 $('yes').onclick = () => answer(true);
 $('no').onclick = () => answer(false);
 function full(on) {
+  $('bar').classList.remove('on');
   document.body.classList.toggle('full', on);
   try {
     const r = on ? document.documentElement.requestFullscreen?.() : document.fullscreenElement && document.exitFullscreen();
@@ -2425,6 +2437,7 @@ function full(on) {
 }
 $('fs').onclick = () => full(true);
 $('fsx').onclick = () => full(false);
+$('menu').onclick = () => $('bar').classList.toggle('on');
 $('kb2').onclick = () => $('kbd').focus();
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) document.body.classList.remove('full'); });
 const extras = {};
