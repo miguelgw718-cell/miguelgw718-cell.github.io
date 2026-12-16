@@ -251,10 +251,17 @@ function wsMsg(m){
  else if(m.t=='joined'){TK[m.id]=m.token;tkSave();if(ON&&ON.id==m.id){ON.seat=m.seat;render()}}
  else if(m.t=='closed'){leaveRoom(true);location.hash='';onote='Sala encerrada.';render()}
  else if(m.t=='error'){onote=m.msg;if(ON&&!ON.room){leaveRoom(true);location.hash=''}render()}}
-function mkRoom(n,pub,hc){for(const c of[0,1])if(S.filter(a=>a&&a[1]==c&&P[a[0]].king).length>1){onote='Cada lado só pode ter uma peça que sofre xeque.';return render()}
- const bd=JSON.stringify(boardData());if(!S.some(a=>a)||bd.length>1400000){onote='Tabuleiro vazio ou com imagens grandes demais.';return render()}
- const g={b:S.map(a=>a&&newPiece(...a)),turn:0};g.kings=[0,1].map(c=>g.b.some(p=>p&&p.c==c&&P[p.t].king));begin(g);
- const old=G;G=g;onStatus();const st=JSON.stringify(G);G=old;onote='';wsSend({t:'create',n,pub,hc,bd,st})}
+const stdBoard=()=>({P:defaults(),S:start().map(a=>a&&[a[0],a[1]]),BW:8,BH:8,L:Array(64).fill(1),WT:{}});
+function mkRoom(n,pub,hc,src){const d=src=='cur'?boardData():src=='std'?stdBoard():(LIB.boards[+src.slice(4)]||{}).d;
+ if(!d||!okBoard(d)){onote='Tabuleiro inválido.';return render()}
+ const bak={P,S,BW,BH,L,WT,G};let st,msg='';
+ try{P=d.P.map(p=>mk('',{},'',p));S=d.S;BW=d.BW;BH=d.BH;L=d.L;WT=d.WT||{};
+  for(const c of[0,1])if(S.filter(a=>a&&a[1]==c&&P[a[0]].king).length>1)msg='Cada lado só pode ter uma peça que sofre xeque.';
+  if(!S.some(a=>a))msg='Tabuleiro vazio.';
+  if(!msg){const g={b:S.map(a=>a&&newPiece(...a)),turn:0};g.kings=[0,1].map(c=>g.b.some(p=>p&&p.c==c&&P[p.t].king));begin(g);G=g;onStatus();st=JSON.stringify(G)}}
+ finally{({P,S,BW,BH,L,WT,G}=bak)}
+ const bd=JSON.stringify(d);if(!msg&&bd.length>1400000)msg='Imagens grandes demais para uma sala.';
+ if(msg){onote=msg;return render()}onote='';wsSend({t:'create',n,pub,hc,bd,st})}
 function leaveRoom(keep){if(!ON)return;({P,S,BW,BH,L,WT,G,me}=ON.bak);ON=null;sel=null;if(!keep)render()}
 function route(){const m=/^#r-([a-z0-9]+)$/.exec(location.hash);if(m)openRoom(m[1]);else leaveRoom()}
 function openRoom(id){if(ON&&ON.id==id)return;leaveRoom(true);tab='online';onote='';wsSend({t:'open',id,token:TK[id]});render()}
@@ -268,8 +275,8 @@ views.sala=()=>{const r=ON.room;if(!r||!G){app.append(row('Carregando…'));retu
  const li=h('input',{value:url,readOnly:true,size:24});
  app.append(row('Link:',li,btn('Copiar',async e=>{try{await navigator.clipboard.writeText(url);e.target.textContent='Copiado'}catch(x){li.select()}})),
   row(btn('Sair da sala',()=>{location.hash=''}),seat>=0&&r.stat!='play'&&btn('Encerrar sala',()=>wsSend({t:'close',id:ON.id,token:TK[ON.id]}))))};
-views.online=()=>{if(!WS)wsConnect();if(ON)return views.sala();let nm,pb,hc,cd;
- app.append(h('h3',{textContent:'Criar sala com o tabuleiro atual'}),row(nm=h('input',{placeholder:'nome da sala'}),hc=pick([[0,'Jogo de brancas'],[1,'Jogo de pretas']],0,()=>{})),row(h('label',{},pb=h('input',{type:'checkbox'}),' Pública (aparece na lista)')),row(btn('Criar sala',()=>mkRoom(nm.value.trim()||'Sala',pb.checked,+hc.value),1)),row(onote),
+views.online=()=>{if(!WS)wsConnect();if(ON)return views.sala();let nm,pb,hc,cd,bs;
+ app.append(h('h3',{textContent:'Criar sala com o tabuleiro atual'}),row(nm=h('input',{placeholder:'nome da sala'}),hc=pick([[0,'Jogo de brancas'],[1,'Jogo de pretas']],0,()=>{})),row(bs=pick([['std','Xadrez normal'],['cur','Tabuleiro que montei (atual)'],...LIB.boards.map((b,i)=>['lib:'+i,b.n+' (salvo)'])],'std',()=>{})),row(h('label',{},pb=h('input',{type:'checkbox'}),' Pública (aparece na lista)')),row(btn('Criar sala',()=>mkRoom(nm.value.trim()||'Sala',pb.checked,+hc.value,bs.value),1)),row(onote),
   h('h3',{textContent:'Entrar por código'}),row(cd=h('input',{placeholder:'código',size:10}),btn('Abrir',()=>{if(cd.value.trim())location.hash='r-'+cd.value.trim()})),
   h('h3',{textContent:'Salas públicas'}),...(RL.length?RL.slice().sort((a,b)=>b.upd-a.upd).map(r=>row(`${r.n} · ${r.stat=='wait'?'esperando':r.stat=='play'?'em jogo':'encerrada'}`,btn(r.stat=='wait'?'Ver / entrar':'Assistir',()=>{location.hash='r-'+r.id}))):[row('Nenhuma sala pública agora.')]))};
 if(/^#r-/.test(location.hash))route();
