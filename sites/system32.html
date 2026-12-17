@@ -449,7 +449,30 @@ ANDROID E DemoOS: só print → true. ChromeOS: nenhuma.</pre></div>
   version = "1.0";
   name = this.skin.name;
   fps = 100;
+  force_ram = true; // (FR1) variáveis do sistema e dos apps ficam na RAM
   apps = { notas: "📝 Notas", calc: "🧮 Calculadora", arq: "📁 Arquivos", sobre: "ℹ️ Sobre" };
+
+  // área de variáveis: topo da RAM (o alocador de programas fica fora dela)
+  varSize() { const t = system32.ram.size(); return Math.min(t >> 1, Math.max(4096, t >> 2)); }
+  alloc_var(n) {
+    this.vfree ??= [{ a: system32.ram.size() - this.varSize(), n: this.varSize() }];
+    const i = this.vfree.findIndex(b => b.n >= n);
+    if (i < 0) return null;
+    const b = this.vfree[i], a = b.a;
+    b.a += n; b.n -= n;
+    if (!b.n) this.vfree.splice(i, 1);
+    return a;
+  }
+  write_var(a, bytes) { system32.ram.write(a, bytes); }
+  read_var(a, n) { return system32.ram.read(a, n); }
+  free_var(a, n) {
+    const l = this.vfree ??= [];
+    let i = l.findIndex(b => b.a > a);
+    if (i < 0) i = l.length;
+    l.splice(i, 0, { a, n });
+    if (l[i + 1] && l[i].a + l[i].n === l[i + 1].a) { l[i].n += l[i + 1].n; l.splice(i + 1, 1); }
+    if (i > 0 && l[i - 1].a + l[i - 1].n === l[i].a) { l[i - 1].n += l[i].n; l.splice(i, 1); }
+  }
 
   init() {
     if (this.skin.real) this.apps.cfg = "⚙️ Ajustes";
@@ -1230,6 +1253,88 @@ while (await syscall("get_event", w) !== "close") {
 }`
     });
     if (win) this.catalog.pergunta = `const r = await syscall("message_box", "Gostou dos pop-ups?", "Pergunta", ["Sim", "Não"], "question");\nawait syscall("print", "resposta: " + r);`;
+    if (win) Object.assign(this.catalog, {
+      cronometro: `const gui = await syscall("import_dl", "gdi32");
+const w = await syscall("create_window", "Cronômetro");
+let t0 = 0, acum = 0, rodando = false, ev;
+const fmt = ms => { const c = ms / 10 | 0; return String(c / 6000 | 0).padStart(2, "0") + ":" + String(c / 100 % 60 | 0).padStart(2, "0") + "." + String(c % 100).padStart(2, "0"); };
+do {
+  if (ev === "go") { if (rodando) acum += Date.now() - t0; else t0 = Date.now(); rodando = !rodando; }
+  if (ev === "zero") { acum = 0; rodando = false; }
+  const ms = acum + (rodando ? Date.now() - t0 : 0);
+  await syscall("set_window", w, "<h1>" + fmt(ms) + "</h1>" + gui.button(rodando ? "Pausar" : "Iniciar", "go") + gui.button("Zerar", "zero"));
+  ev = null;
+  for (let i = 0; i < 10 && !ev; i++) { ev = await syscall("get_event", w); if (!ev) await new Promise(r => setTimeout(r, rodando ? 50 : 100)); }
+} while (ev !== "close");`,
+      velha: `const gui = await syscall("import_dl", "gdi32");
+const w = await syscall("create_window", "Jogo da Velha");
+let b = Array(9).fill(""), msg = "Você é X", fim = false, ev;
+const L = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+const win = p => L.some(l => l.every(i => b[i] === p));
+const draw = async () => {
+  let h = "<p>" + msg + "</p><table>";
+  for (let r = 0; r < 3; r++) {
+    h += "<tr>";
+    for (let c = 0; c < 3; c++) { const i = r * 3 + c; h += "<td>" + (b[i] ? "<b>" + b[i] + "</b>" : gui.button("·", "c" + i)) + "</td>"; }
+    h += "</tr>";
+  }
+  await syscall("set_window", w, h + "</table>" + gui.button("Novo jogo", "novo"));
+};
+await draw();
+while ((ev = await syscall("get_event", w)) !== "close") {
+  if (ev === "novo") { b = Array(9).fill(""); msg = "Você é X"; fim = false; }
+  else if (ev && ev[0] === "c" && !fim && !b[+ev.slice(1)]) {
+    b[+ev.slice(1)] = "X";
+    if (win("X")) { msg = "Você venceu!"; fim = true; }
+    else if (b.every(Boolean)) { msg = "Empate"; fim = true; }
+    else {
+      const livre = b.map((v, i) => v ? -1 : i).filter(i => i >= 0);
+      const ganha = p => livre.find(i => { b[i] = p; const ok = win(p); b[i] = ""; return ok; });
+      b[ganha("O") ?? ganha("X") ?? (b[4] ? livre[Math.random() * livre.length | 0] : 4)] = "O";
+      if (win("O")) { msg = "O computador venceu"; fim = true; }
+      else if (b.every(Boolean)) { msg = "Empate"; fim = true; }
+    }
+  } else { await new Promise(r => setTimeout(r, 100)); continue; }
+  await draw();
+}`,
+      conversor: `const gui = await syscall("import_dl", "gdi32");
+const w = await syscall("create_window", "Conversor");
+const M = [["°C → °F", x => x * 9 / 5 + 32, "°F"], ["km → milhas", x => x * 0.621371, "mi"], ["kg → libras", x => x * 2.20462, "lb"]];
+let modo = 0, v = 0, ev = null;
+const passo = { m10: -10, m1: -1, p1: 1, p10: 10 };
+do {
+  if (ev in passo) v += passo[ev];
+  if (ev === "modo") modo = (modo + 1) % M.length;
+  if (ev === "zero") v = 0;
+  await syscall("set_window", w, "<h3>" + M[modo][0] + "</h3><h1>" + v + " → " + M[modo][1](v).toFixed(2) + " " + M[modo][2] + "</h1>"
+    + gui.button("-10", "m10") + gui.button("-1", "m1") + gui.button("+1", "p1") + gui.button("+10", "p10") + "<br>" + gui.button("Zerar", "zero") + gui.button("Trocar unidade", "modo"));
+  while (!(ev = await syscall("get_event", w))) await new Promise(r => setTimeout(r, 100));
+} while (ev !== "close");`,
+      tarefas: `const gui = await syscall("import_dl", "gdi32");
+const w = await syscall("create_window", "Tarefas");
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+let itens = [], t = "", sujo = true;
+for (;;) {
+  const ev = await syscall("get_event", w);
+  if (ev === "close") break;
+  for (const e of await input_buffer() || []) {
+    if (e.type !== "keydown") continue;
+    if (e.key === "Enter" && t.trim()) { itens.push({ n: t.trim(), ok: false }); t = ""; }
+    else if (e.key === "Backspace") t = t.slice(0, -1);
+    else if (e.key.length === 1) t = (t + e.key).slice(0, 40);
+    sujo = true;
+  }
+  if (ev === "limpar") { itens = itens.filter(i => !i.ok); sujo = true; }
+  else if (ev && ev[0] === "t") { const i = itens[+ev.slice(1)]; if (i) i.ok = !i.ok; sujo = true; }
+  if (sujo) {
+    sujo = false;
+    await syscall("set_window", w, "<p>Digite e aperte Enter: <b>" + esc(t) + "</b></p><ul>"
+      + itens.map((i, k) => "<li>" + (i.ok ? "✔ " : "") + esc(i.n) + " " + gui.button(i.ok ? "desfazer" : "feito", "t" + k) + "</li>").join("")
+      + "</ul>" + gui.button("Limpar feitas", "limpar"));
+  }
+  await new Promise(r => setTimeout(r, 80));
+}`
+    });
     this.sys = true;
     super.init();
     const fs = this.load(0);
@@ -1716,7 +1821,7 @@ async function arquivos(d = "") {
     return true;
   }
   alloc(size, id) {
-    const total = system32.ram.size(), service = !!this.procs[id]?.svc;
+    const total = system32.ram.size() - this.varSize(), service = !!this.procs[id]?.svc;
     const pct = this.skin.win ? Math.min(90, Math.max(0, parseInt(this.reg()["HKLM/System/MemoriaServicos"] ?? "20") || 0)) : 0;
     const split = total - Math.floor(total * pct / 100);
     let a = service && this.skin.win ? split : 0;
@@ -2696,7 +2801,7 @@ $('demo').onclick = () => {
   const s = SAMPLES.find(([name]) => name === cur.name);
   $('code').value = s ? sampleCode(...s) : DEMO;
   if (s && big(s[1])) { $('w').value = 960; $('h').value = 600; }
-  if (s?.[1].win) $('ram').value = Math.max(+$('ram').value, 8388608);
+  if (s) $('ram').value = Math.max(+$('ram').value, s[1].win ? 8388608 : 1048576);
   if (s?.[1].fs) $('disk').value = Math.max(+$('disk').value, 4194304);
 };
 function sampleCode(name, skin) {
@@ -2925,7 +3030,7 @@ try {
   const have = +localStorage.getItem('s32exn') || (localStorage.getItem('s32ex') ? 5 : 0);
   if (have < SAMPLES.length) {
     SAMPLES.slice(have).forEach(([name, skin], i) => list.push({ ...fresh(), id: Date.now() + i + 1, name,
-      w: skin.mobile ? 360 : big(skin) ? 960 : 640, h: skin.mobile ? 640 : big(skin) ? 600 : 420, disk: skin.fs ? 4194304 : 4096, ram: skin.win ? 8388608 : 65536,
+      w: skin.mobile ? 360 : big(skin) ? 960 : 640, h: skin.mobile ? 640 : big(skin) ? 600 : 420, disk: skin.fs ? 4194304 : 4096, ram: skin.win ? 8388608 : 1048576,
       code: sampleCode(name, skin) }));
     persist();
     localStorage.setItem('s32exn', SAMPLES.length);
@@ -2934,10 +3039,11 @@ try {
 // exemplos salvos com kernel sem upload são atualizados sozinhos (o código antigo fica em s32bak<id>)
 for (const sys of list) {
   const sample = SAMPLES.find(([name]) => name === sys.name);
-  if (!sample || sys.code.includes('(FF3)') && (!sample[1].fs || sys.code.includes('(PS2)')) && (!sample[1].win || sys.code.includes('(REG3)'))) continue;
+  if (!sample || sys.code.includes('(FF3)') && (!sample[1].fs || sys.code.includes('(PS2)')) && (!sample[1].win || sys.code.includes('(REG3)')) && sys.code.includes('(FR1)')) continue;
   try { localStorage.setItem('s32bak12' + sys.id, sys.code); } catch {}
   sys.code = sampleCode(...sample);
   if (sample[1].fs) sys.disk = Math.max(sys.disk, 4194304);
+  sys.ram = Math.max(sys.ram, sample[1].win ? 8388608 : 1048576);
   if (big(sample[1]) && sys.w === 640 && sys.h === 420) { sys.w = 960; sys.h = 600; }
   persist();
 }
