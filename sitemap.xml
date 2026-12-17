@@ -2,41 +2,42 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://miguelgw718-cell.github.io/sites/geopolix</loc>
+    <priority>0.8</priority>
   </url>
   <url>
     <loc>https://miguelgw718-cell.github.io/sites/univd</loc>
+    <priority>0.8</priority>
   </url>
   <url>
     <loc>https://miguelgw718-cell.github.io/sites/webdroid</loc>
+    <priority>0.8</priority>
   </url>
   <url>
     <loc>https://miguelgw718-cell.github.io/sites/ilha_soberana</loc>
+    <priority>0.8</priority>
   </url>
   <url>
     <loc>https://miguelgw718-cell.github.io/sites/custom_characters_font</loc>
+    <priority>0.8</priority>
   </url>
   <url>
-
-<loc>https://miguelgw718-cell.github.io/sites/velha-x</loc>
-  </url>
-
- <url>
-
-<loc>https://miguelgw718-cell.github.io/sites/chess2</loc>
-
+    <loc>https://miguelgw718-cell.github.io/sites/velha-x</loc>
+    <priority>0.8</priority>
   </url>
   <url>
-
-  <url>
-    <loc>https://miguelgw718-cell.github.io/sites/systeme32</loc>
+    <loc>https://miguelgw718-cell.github.io/sites/chess2</loc>
+    <priority>0.8</priority>
   </url>
-
-<url>
+  <url>
+    <loc>https://miguelgw718-cell.github.io/sites/system32</loc>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://miguelgw718-cell.github.io/sites/chess_officine</loc>
+    <priority>0.8</priority>
   </url>
-
-
-<url>
+  <url>
     <loc>https://miguelgw718-cell.github.io/</loc>
+    <priority>1.0</priority>
   </url>
 </urlset>
