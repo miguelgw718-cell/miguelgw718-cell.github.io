@@ -48,7 +48,7 @@ body.full #bar.on{display:flex;position:absolute;top:calc(env(safe-area-inset-to
 </head>
 <body>
 <main>
-<h1>system32 <small style="font-size:14px">v19</small></h1>
+<h1>system32 <small style="font-size:14px">v20</small></h1>
 <div class="row"><select id="sel" aria-label="Sistema" style="flex:1"></select><button id="novo">Novo</button><button id="del">Excluir</button></div>
 <div id="upr" class="row" hidden><select id="upd" aria-label="Disco de destino"></select><button id="upb">Enviar arquivo</button><input id="upf" type="file" hidden></div>
 <div id="bezel"><div id="view" tabindex="0"><canvas id="cv"></canvas><div id="html"></div></div><button id="menu" aria-label="Menu da tela cheia">⋯</button><div id="bar"><button id="kb2">Teclado</button><button id="fsx">Sair da tela cheia</button></div></div>
@@ -120,6 +120,35 @@ system32.ram.read(end) → número (0 a 255)
 system32.ram.read(end, tam) → Uint8Array (cópia)
 system32.ram.write(end, numero_ou_bytes) → undefined
   fora do limite: RangeError
+
+FORCE_RAM (propriedade do kernel: force_ram = true)
+let/const/var e parâmetros do kernel e dos programas ficam na RAM.
+(this.x e campos de objetos não são variáveis.)
+O kernel precisa implementar (variáveis nelas não usam memória):
+  alloc_var(tam) → endereço (null = sem memória)
+  write_var(end, bytes)
+  read_var(end, tam) → bytes
+  free_var(end, tam)
+Objetos/funções: a RAM guarda só a referência.
+Sem RAM: alloc_var devolve null → Error com name "OutOfRamError"
+  (e.bytes = tamanho pedido); o programa pode usar try/catch.
+Detectar: system32.force_ram (kernel e jailbreak) e a variável
+  force_ram dentro de qualquer programa → true/false.
+Programas async rodam no worker do kernel (loop sem await trava tudo).
+Precisa de internet (acorn e astring via CDN).
+
+Exemplo:
+  force_ram = true;
+  livre = []; topo = 1024; // bytes 0..1023 ficam para uso manual
+  alloc_var(n) {
+    const i = this.livre.findIndex(b => b.n === n);
+    if (i >= 0) return this.livre.splice(i, 1)[0].a;
+    if (this.topo + n > system32.ram.size()) return null;
+    this.topo += n; return this.topo - n;
+  }
+  write_var(a, b) { system32.ram.write(a, b); }
+  read_var(a, n) { return system32.ram.read(a, n); }
+  free_var(a, n) { this.livre.push({ a, n }); }
 
 PROCESSOS
 system32.execute(codigo, { id, mode, props })
@@ -1863,6 +1892,247 @@ async function arquivos(d = "") {
 </script>
 
 <script>
+// force_ram: reescreve o código para que let/const/var/parâmetros virem células na RAM
+function instrument(src) {
+  const ast = acorn.parse(src, { ecmaVersion: 'latest', allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true });
+  const id = name => ({ type: 'Identifier', name });
+  const mem = (o, p) => ({ type: 'MemberExpression', object: id(o), property: id(p), computed: false, optional: false });
+  const call = (f, args) => ({ type: 'CallExpression', callee: mem('__r', f), arguments: args, optional: false });
+  const stmt = e => ({ type: 'ExpressionStatement', expression: e });
+  const decl = (kind, n, init) => ({ type: 'VariableDeclaration', kind, declarations: [{ type: 'VariableDeclarator', id: id(n), init }] });
+  const assign = (left, right) => ({ type: 'AssignmentExpression', operator: '=', left, right });
+  const names = (p, out = []) => {
+    if (!p) return out;
+    if (p.type === 'Identifier') out.push(p.name);
+    else if (p.type === 'ObjectPattern') p.properties.forEach(x => names(x.value || x.argument, out));
+    else if (p.type === 'ArrayPattern') p.elements.forEach(x => names(x, out));
+    else names(p.left || p.argument, out);
+    return out;
+  };
+  let uid = 0;
+  const scope = (up, fn) => ({ up, fn: fn ?? up.fn, map: new Map(), cells: [], list: '__s' + ++uid });
+  const add = (sc, n, cell) => { if (!sc.map.has(n)) sc.map.set(n, { cell, sc, captured: false }); return sc.map.get(n); };
+  // cria a célula; o 2º argumento (lista do escopo) só entra se nenhuma função capturar o nome
+  const make = (sc, n, init, kind = 'const') => {
+    const node = call('c', init ? [init] : []);
+    sc.cells.push({ b: add(sc, n, true), node });
+    return decl(kind, n, node);
+  };
+  const close = (sc, body) => {
+    let used = false;
+    for (const { b, node } of sc.cells) if (!b.captured) {
+      if (!node.arguments.length) node.arguments.push(id('undefined'));
+      node.arguments.push(id(sc.list)); used = true;
+    }
+    if (!used) return body;
+    return [decl('const', sc.list, { type: 'ArrayExpression', elements: [] }),
+      { type: 'TryStatement', block: { type: 'BlockStatement', body }, handler: null,
+        finalizer: { type: 'BlockStatement', body: [stmt(call('end', [id(sc.list)]))] } }];
+  };
+  const hoist = (n, out) => {
+    if (!n || typeof n.type !== 'string' || /Function|Class/.test(n.type)) return out;
+    if (n.type === 'VariableDeclaration' && n.kind === 'var') n.declarations.forEach(d => names(d.id, out));
+    for (const v of Object.values(n)) for (const c of [].concat(v)) if (c && typeof c === 'object') hoist(c, out);
+    return out;
+  };
+  const list = (body, sc) => {
+    for (const n of body) {
+      if ((n.type === 'FunctionDeclaration' || n.type === 'ClassDeclaration') && n.id) add(sc, n.id.name, false);
+      if (n.type === 'VariableDeclaration' && n.kind !== 'var') n.declarations.forEach(d => names(d.id).forEach(x => add(sc, x, true)));
+    }
+    return body.flatMap(n => [].concat(walk(n, sc)));
+  };
+  const vars = (body, sc) => [...new Set(body.flatMap(n => hoist(n, [])))].filter(x => !sc.map.has(x)).map(x => make(sc, x));
+  const func = (n, up) => {
+    const sc = scope(up, up.fn + 1);
+    if (n.id) add(sc, n.id.name, false);
+    const pre = [];
+    if (n.params.length) {
+      const ps = n.params.flatMap(p => names(p));
+      ps.forEach(x => pre.push(make(sc, x)));
+      const rest = '__a' + ++uid;
+      const pattern = { type: 'ArrayPattern', elements: n.params.map(p => walk(p, sc)) };
+      // setter não aceita parâmetro rest
+      const one = up.setter;
+      pre.push(stmt(assign(one ? pattern.elements[0] : pattern, id(rest))));
+      n.params = one ? [id(rest)] : [{ type: 'RestElement', argument: id(rest) }];
+    }
+    if (n.body.type !== 'BlockStatement') { n.body = { type: 'BlockStatement', body: [{ type: 'ReturnStatement', argument: n.body }] }; n.expression = false; }
+    const own = n.body.body.filter(x => x.directive);
+    const rest = n.body.body.filter(x => !x.directive);
+    const v = vars(rest, sc);
+    n.body.body = [...own, ...close(sc, [...pre, ...v, ...list(rest, sc)])];
+    return n;
+  };
+  function walk(n, sc) {
+    if (!n) return n;
+    const go = k => { if (n[k]) n[k] = Array.isArray(n[k]) ? n[k].map(c => walk(c, sc)) : walk(n[k], sc); };
+    switch (n.type) {
+      case 'Identifier': {
+        let s = sc, b;
+        while (s && !(b = s.map.get(n.name))) s = s.up;
+        if (!b?.cell) return n;
+        if (sc.fn > b.sc.fn) b.captured = true;
+        return mem(n.name, 'v');
+      }
+      case 'FunctionDeclaration': case 'FunctionExpression': case 'ArrowFunctionExpression': return func(n, sc);
+      case 'CallExpression': case 'TaggedTemplateExpression': {
+        const k = n.type === 'CallExpression' ? 'callee' : 'tag', plain = n[k].type === 'Identifier';
+        go(k); go('arguments'); go('quasi');
+        if (plain && n[k].type === 'MemberExpression') n[k] = { type: 'SequenceExpression', expressions: [{ type: 'Literal', value: 0, raw: '0' }, n[k]] };
+        return n;
+      }
+      case 'MemberExpression': go('object'); if (n.computed) go('property'); return n;
+      case 'Property': if (n.computed) go('key'); n.shorthand = false; go('value'); return n;
+      case 'MethodDefinition': case 'PropertyDefinition':
+        if (n.computed) go('key');
+        if (n.value) n.value = walk(n.value, n.kind === 'set' ? { ...sc, setter: true } : sc);
+        return n;
+      case 'LabeledStatement': go('body'); return n;
+      case 'BreakStatement': case 'ContinueStatement': case 'MetaProperty': return n;
+      case 'ClassDeclaration': case 'ClassExpression': {
+        const s = scope(sc);
+        if (n.id) add(s, n.id.name, false);
+        n.superClass = walk(n.superClass, s); n.body.body = n.body.body.map(c => walk(c, s));
+        return n;
+      }
+      case 'VariableDeclaration': {
+        const out = [];
+        for (const d of n.declarations) {
+          if (n.kind !== 'var') {
+            if (d.id.type === 'Identifier') { out.push(make(sc, d.id.name, walk(d.init, sc))); continue; }
+            names(d.id).forEach(x => out.push(make(sc, x)));
+          }
+          if (d.init) out.push(stmt(assign(walk(d.id, sc), walk(d.init, sc))));
+        }
+        return out;
+      }
+      case 'BlockStatement': case 'StaticBlock': { const s = scope(sc); n.body = close(s, list(n.body, s)); return n; }
+      case 'SwitchStatement': {
+        go('discriminant');
+        const s = scope(sc);
+        n.cases.forEach(c => c.consequent.forEach(x => x.type === 'VariableDeclaration' && x.declarations.forEach(d => names(d.id).forEach(y => add(s, y, true)))));
+        n.cases.forEach(c => { c.test = walk(c.test, s); c.consequent = c.consequent.flatMap(x => [].concat(walk(x, s))); });
+        return { type: 'BlockStatement', body: close(s, [n]) };
+      }
+      case 'CatchClause': {
+        const s = scope(sc);
+        if (n.param) {
+          const t = '__e' + ++uid, pre = names(n.param).map(x => make(s, x));
+          pre.push(stmt(assign(walk(n.param, s), id(t))));
+          n.param = id(t); walk(n.body, s); n.body.body = close(s, [...pre, ...n.body.body]);
+        } else walk(n.body, s);
+        return n;
+      }
+      case 'ForStatement': case 'ForInStatement': case 'ForOfStatement': {
+        const s = scope(sc), d = n.init || n.left;
+        const lex = d?.type === 'VariableDeclaration' && d.kind !== 'var' ? d.declarations.flatMap(x => names(x.id)) : [];
+        const body = () => { const b = walk(n.body, s); return Array.isArray(b) ? { type: 'BlockStatement', body: b } : b; };
+        if (n.type === 'ForStatement') {
+          let init = [].concat(walk(n.init, s) || []);
+          n.test = walk(n.test, s); n.update = walk(n.update, s); n.body = body();
+          const shared = lex.filter(x => s.map.get(x).captured); // só copia o que uma closure usa
+          if (shared.length) {
+            // cada volta ganha sua própria célula (semântica do let)
+            init.forEach(x => x.kind && (x.kind = 'let'));
+            const copy = shared.map(x => assign(id(x), call('copy', [id(x)])));
+            n.update = { type: 'SequenceExpression', expressions: [...copy, ...(n.update ? [n.update] : [])] };
+          }
+          n.init = null;
+          if (!init.every(x => x.type === 'VariableDeclaration')) init = init.map(x => x.type ? (/Declaration|Statement/.test(x.type) ? x : stmt(x)) : x);
+          return { type: 'BlockStatement', body: close(s, [...init, n]) };
+        }
+        n.right = walk(n.right, s);
+        if (d.type === 'VariableDeclaration') {
+          const t = '__t' + ++uid, p = d.declarations[0].id;
+          const pre = d.kind === 'var' ? [] : names(p).map(x => make(s, x));
+          pre.push(stmt(assign(walk(p, s), id(t))));
+          n.left = { type: 'VariableDeclaration', kind: 'const', declarations: [{ type: 'VariableDeclarator', id: id(t), init: null }] };
+          const b = body();
+          n.body = { type: 'BlockStatement', body: close(s, [...pre, b]) };
+        } else { n.left = walk(n.left, s); n.body = body(); }
+        return n;
+      }
+      default:
+        for (const k in n) {
+          const v = n[k];
+          if (Array.isArray(v)) n[k] = v.flatMap(c => c && typeof c.type === 'string' ? [].concat(walk(c, sc)) : [c]);
+          else if (v && typeof v.type === 'string') n[k] = walk(v, sc);
+        }
+        return n;
+    }
+  }
+  const root = scope(null, 0);
+  const v = vars(ast.body, root);
+  ast.body = close(root, [...v, ...list(ast.body, root)]);
+  return ast;
+}
+
+// memória das variáveis: chama alloc_var/write_var/read_var/free_var do kernel
+function ramRuntime(getK) {
+  class OutOfRamError extends Error { constructor(n) { super('sem RAM para criar a variável (' + n + ' bytes)'); this.name = 'OutOfRamError'; this.bytes = n; } }
+  let hook = 0; // dentro das 4 funções, variáveis não usam memória
+  const run = (f, ...a) => { hook++; try { return getK()[f](...a); } finally { hook--; } };
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  let refs = 0;
+  const encode = (v, c) => {
+    const t = typeof v;
+    let tag = 5, body;
+    if (t === 'number') { tag = 1; body = new Uint8Array(Float64Array.of(v).buffer); }
+    else if (t === 'string') { tag = 2; body = enc.encode(v); }
+    else if (t === 'boolean') { tag = 3; body = [+v]; }
+    else if (t === 'bigint') { tag = 4; body = enc.encode(String(v)); }
+    else { c.ref = ++refs; body = new Uint8Array(Uint32Array.of(c.ref).buffer); } // objeto/função: a RAM guarda a referência
+    const out = new Uint8Array(body.length + 1); out[0] = tag; out.set(body, 1); return out;
+  };
+  const release = box => {
+    if (box.m === null) return;
+    const m = box.m; box.m = null; box.set?.delete(box);
+    run('free_var', m, box.n);
+  };
+  const gc = new FinalizationRegistry(box => { try { release(box); } catch (e) { console.log('free_var: ' + e); } });
+  return proc => {
+    const boxes = new Set();
+    const alive = () => { if (proc?.dead) throw new Error('processo encerrado'); };
+    class Cell {
+      constructor(v) { this.box = { m: null, n: 0, set: boxes }; this.x = undefined; gc.register(this, this.box); this.v = v; }
+      get v() {
+        const b = this.box;
+        if (b.m === null || hook) return this.x;
+        alive();
+        const d = Uint8Array.from(run('read_var', b.m, b.n)), body = d.slice(1);
+        if (d[0] === 1) return new Float64Array(body.buffer)[0];
+        if (d[0] === 2) return dec.decode(body);
+        if (d[0] === 3) return !!body[0];
+        if (d[0] === 4) return BigInt(dec.decode(body));
+        if (d[0] === 5 && new Uint32Array(body.buffer)[0] === this.ref) return this.x;
+        throw new Error('RAM da variável corrompida');
+      }
+      set v(v) {
+        this.x = v;
+        const b = this.box;
+        if (hook) return release(b);
+        alive();
+        if (v === undefined || v === null || !getK()) return release(b);
+        const bytes = encode(v, this);
+        if (b.m !== null && b.n !== bytes.length) release(b);
+        if (b.m === null) {
+          const m = run('alloc_var', bytes.length);
+          if (m === undefined || m === null || m === false) throw new OutOfRamError(bytes.length);
+          b.m = m; b.n = bytes.length; boxes.add(b);
+        }
+        run('write_var', b.m, bytes);
+      }
+    }
+    return {
+      c(v, scope) { const c = new Cell(v); scope?.push(c); return c; },
+      copy: c => new Cell(c.v),
+      end(list) { for (const c of list) release(c.box); },
+      free() { for (const b of [...boxes]) release(b); }
+    };
+  };
+}
+
 // Roda dentro de um Worker: sem window nem document
 function sandbox() {
   const G = self, post = G.postMessage.bind(G), listen = G.addEventListener.bind(G);
@@ -1941,7 +2211,7 @@ function sandbox() {
   const kill = pid => {
     const p = table.get(pid);
     if (!p || !p.async) return false; // programa sync roda até o fim
-    drop(pid); post({ t: 'kill', pid });
+    drop(pid); p.free?.(); post({ t: 'kill', pid });
     if (typeof K.program_killed === 'function') call(() => K.program_killed(p.id));
     return true;
   };
@@ -1955,10 +2225,34 @@ function sandbox() {
     return Object.freeze({ ...api, set_prop: guard(api.set_prop), del_prop: guard(api.del_prop) });
   };
 
+  let RT = null; // ativo quando force_ram é true
+  const compile = src => astring.generate(instrument(src));
+
+  // com force_ram o programa async roda no worker do kernel, para usar a RAM na hora
+  function local(code, id, props) {
+    const pid = ++nextReq, me = { id: id || undefined, t0: Date.now(), jb: false, props: { ...props }, async: true };
+    const r = RT(me), mine = cursor(id || 'p' + pid);
+    me.free = () => { me.dead = true; r.free(); };
+    table.set(pid, me);
+    const syscall = async (name, ...args) => revive(await K.syscall(norm(name), args, id));
+    const jailbreak = async () => ((me.jb ||= await ask(id)) ? scoped(me) : false);
+    const names = ['syscall', 'input_buffer', 'get_prop', 'force_ram', '__r', ...(JB ? ['jailbreak'] : [])];
+    const values = [syscall, async () => readInput(mine), async k => prop(me, k), true, r, ...(JB ? [jailbreak] : [])];
+    later(() => {
+      if (me.dead) return;
+      new Async(...names, '"use strict";\n' + code).apply(undefined, values)
+        .catch(e => console.log('programa ' + id + ': ' + fmt(e)))
+        .finally(() => table.delete(pid));
+    }, 0);
+    return { pid, kill: () => kill(pid) };
+  }
+
   function execute(code, { id = 0, mode = 'sync', props = {} } = {}) {
     code = check(code);
+    if (RT) code = compile(code);
     if (id !== 0 && !(Number.isInteger(id) && id >= 1)) throw new Error('id deve ser inteiro >= 1');
     if (mode === 'async') {
+      if (RT) return local(code, id, props);
       const pid = ++nextReq;
       cursor(id || 'p' + pid);
       table.set(pid, { id: id || undefined, t0: Date.now(), jb: false, props: { ...props }, async: true });
@@ -1981,8 +2275,8 @@ function sandbox() {
     // com jailbreak off a função nem existe no programa
     const mine = id ? cursor(id) : { n: mark };
     const input_buffer = () => readInput(mine);
-    const names = ['syscall', 'input_buffer', 'get_prop', ...(JB ? ['jailbreak'] : [])];
-    const values = [syscall, input_buffer, get_prop, ...(JB ? [jailbreak] : [])];
+    const names = ['syscall', 'input_buffer', 'get_prop', 'force_ram', ...(RT ? ['__r'] : []), ...(JB ? ['jailbreak'] : [])];
+    const values = [syscall, input_buffer, get_prop, !!RT, ...(RT ? [RT(me)] : []), ...(JB ? [jailbreak] : [])];
     let r;
     try { return r = new Function(...names, '"use strict";\n' + code).apply(undefined, values); }
     finally {
@@ -2035,6 +2329,7 @@ function sandbox() {
       return true;
     },
     get jailbreak() { return JB; },
+    get force_ram() { return !!RT; },
     screen(raw) {
       if (raw.length !== W * H * 4) throw new RangeError('imagem raw RGBA deve ter ' + W * H * 4 + ' bytes');
       post({ t: 'raw', d: Uint8ClampedArray.from(raw) });
@@ -2057,6 +2352,16 @@ function sandbox() {
     try {
       const Kernel = new Function('system32', 'fetch', '"use strict";\n' + check(m.code) + '\nreturn Kernel;')(api, realFetch);
       K = new Kernel();
+      if (K.force_ram === true) {
+        for (const f of ['alloc_var', 'write_var', 'read_var', 'free_var'])
+          if (typeof K[f] !== 'function') throw new Error('force_ram: falta a função ' + f);
+        if (!G.acorn || !G.astring) throw new Error('force_ram precisa de internet (acorn e astring)');
+        let ready = false;
+        RT = ramRuntime(() => ready ? K : null);
+        const Forced = new Function('system32', 'fetch', '__r', '"use strict";\n' + compile(check(m.code) + '\nreturn Kernel;'))(api, realFetch, RT(null));
+        K = new Forced();
+        ready = true;
+      }
       for (const f of ['init', 'frame', 'fatal', 'syscall'])
         if (typeof K[f] !== 'function') throw new Error('falta a função ' + f);
     } catch (e) { return panic(e); }
@@ -2090,12 +2395,13 @@ function sandbox() {
         return r && r.spawned ? { pid: r.pid, kill: () => remote('kill')(r.pid) } : r;
       },
       fetch: realFetch,
-      jailbreak: true
+      jailbreak: true,
+      force_ram: false
     };
     const jailbreak = async () => (await rpc('jb', {})) ? proxy : false;
     Promise.resolve()
-      .then(() => new Async('syscall', 'input_buffer', 'get_prop', ...(m.jb ? ['jailbreak'] : []), '"use strict";\n' + m.code)
-        .apply(undefined, [syscall, input_buffer, get_prop, ...(m.jb ? [jailbreak] : [])]))
+      .then(() => new Async('syscall', 'input_buffer', 'get_prop', 'force_ram', ...(m.jb ? ['jailbreak'] : []), '"use strict";\n' + m.code)
+        .apply(undefined, [syscall, input_buffer, get_prop, false, ...(m.jb ? [jailbreak] : [])]))
       .catch(e => console.log('programa ' + m.id + ': ' + fmt(e)))
       .then(() => post({ t: 'exit' }));
   }
@@ -2170,7 +2476,7 @@ function sandbox() {
 
 const $ = id => document.getElementById(id);
 const DEMO = $('demoKernel').textContent;
-const url = URL.createObjectURL(new Blob(['(' + sandbox + ')()'], { type: 'text/javascript' }));
+const url = URL.createObjectURL(new Blob(['try { importScripts("https://cdn.jsdelivr.net/npm/acorn@8.14.0/dist/acorn.js", "https://cdn.jsdelivr.net/npm/astring@1.9.0/dist/astring.min.js"); } catch {}\n', instrument + '\n' + ramRuntime + '\n(' + sandbox + ')()'], { type: 'text/javascript' }));
 const fresh = () => ({ id: Date.now(), name: 'Sistema', ram: 65536, disk: 4096, w: 320, h: 240, code: DEMO, jb: false });
 let list = [], cur, kernel, timer, pending = 0;
 const progs = new Map();
