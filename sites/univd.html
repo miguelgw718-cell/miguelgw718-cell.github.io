@@ -177,7 +177,7 @@ button.mini.danger:hover{border-color:var(--red);}
 /* ---------- janelas flutuantes ---------- */
 #term pre,#term input,#term span{font:inherit!important}
 .fwin{position:fixed;z-index:80;resize:both;overflow:hidden;display:none;flex-direction:column;min-width:220px;min-height:120px;border:1px solid rgba(255,255,255,.22);border-radius:14px;box-shadow:0 14px 44px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.5)}
-.fwin-h{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;cursor:move;background:linear-gradient(180deg,#2349d8,#1230a8);border-bottom:1px solid rgba(255,255,255,.18);color:#fff;user-select:none;touch-action:none;font:9px 'Press Start 2P',monospace;flex-shrink:0}
+.fwin-h{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;cursor:move;background:linear-gradient(90deg,#000,#00c8e0);border-bottom:1px solid rgba(0,229,255,.35);color:#fff;user-select:none;touch-action:none;font:9px 'Press Start 2P',monospace;flex-shrink:0}
 .fwin-h b{cursor:pointer;width:18px;height:18px;border-radius:50%;background:#ff5f57;color:#5a0a06;display:flex;align-items:center;justify-content:center;font-size:9px;padding:0}
 .fwin-h b:hover{filter:brightness(1.2)}
 #inspector h3::before,#trainer-box h3::before{content:'';display:block;width:38px;height:4px;border-radius:2px;background:rgba(255,255,255,.28);margin:0 auto 10px}
@@ -473,7 +473,7 @@ html #inspector.open{display:block}
       <div class="field"><label>nome</label><input type="text" id="ce-name" value="Criatura"></div>
       <div class="field-row">
         <div class="field"><label>forma do corpo</label>
-          <select id="ce-shape"><option value="cone">Cone</option><option value="box">Caixa</option><option value="sphere">Esfera</option><option value="cylinder">Cilindro</option></select>
+          <select id="ce-shape"><option value="cone">Cone</option><option value="box">Caixa</option><option value="sphere">Esfera</option><option value="cylinder">Cilindro</option><option value="cone:full">Cone (full)</option><option value="box:full">Caixa (full)</option><option value="sphere:full">Esfera (full)</option><option value="cylinder:full">Cilindro (full)</option></select>
         </div>
         <div class="field"><label>cor</label><input type="color" id="ce-color" value="#39ff88"></div>
         <div class="field"><label>tipo (locomoção)</label><select id="ce-locomotion"><option value="land">terrestre</option><option value="aquatic">aquático (vive na água)</option><option value="aerial">aéreo (voa)</option></select></div>
@@ -2223,16 +2223,18 @@ class Entity extends SimObject {
     if(bp.useParts && bp.parts && bp.parts.length){
       this.mesh = buildModelGroup(bp.parts);
     } else {
-      const geo = buildGeometry(bp.bodyShape==='cone'?'cone':bp.bodyShape, 0.8*(bp.scale||1), 1.1*(bp.scale||1), 0.8*(bp.scale||1));
-      if(bp.bodyShape==='cone') geo.rotateX(Math.PI/2);
+      const [shp,sty]=String(bp.bodyShape||'cone').split(':'), full=sty==='full';
+      const geo = buildGeometry(shp, 0.8*(bp.scale||1), 1.1*(bp.scale||1), 0.8*(bp.scale||1));
+      if(shp==='cone') geo.rotateX(Math.PI/2);
       const col = new THREE.Color(bp.color || '#39ff88');
-      const mat = new THREE.MeshStandardMaterial({color:col, emissive:col.clone().multiplyScalar(0.25), wireframe:true});
+      const mat = new THREE.MeshStandardMaterial({color:col, emissive:col.clone().multiplyScalar(full?0.12:0.25), wireframe:!full, ...(full?{metalness:0.15,roughness:0.6}:{})});
       this.mesh = new THREE.Mesh(geo, mat);
     }
     this.mesh.userData.ref = this;
     this.mesh.traverse(o=>{ if(o.isMesh) o.userData.ref = this; });
     this.syncMesh();
     scene.add(this.mesh);
+    if(bp.spectator&&window.__legs) window.__legs(this);
 
     this.remember('spawn', {brain:this.brainType});
   }
@@ -3998,13 +4000,16 @@ function talk(e,intent){ const {m,who}=message(e,intent), text=Object.entries(m)
     else if(m.tipo==='ajuda'||m.tipo==='oferta') o.heading=to(e);
     else if(m.tipo==='comida'){ const i=o.inventory.findIndex(x=>x.bp&&x.bp.energyValue); if(i>=0&&e.inventory.length<slots(e)){ e.inventory.push(o.inventory.splice(i,1)[0]); o.helps=(o.helps||0)+1; say(o,'dei comida a '+e.name); } } }); }
 
+function speakAs2(e,text){ world.sound.events.push({x:e.position.x,z:e.position.z,intensity:1,tick:world.tick,type:'speech',text,speakerName:e.name+' #'+e.id}); if(world.sound.events.length>200) world.sound.events.shift(); spawnSoundRing(e.position); logEvent('event',e.name+': '+text); }
 // expectador em primeira pessoa
+function speakAs2(e,text){ world.sound.events.push({x:e.position.x,z:e.position.z,intensity:1,tick:world.tick,type:'speech',text,speakerName:e.name+' #'+e.id}); if(world.sound.events.length>200) world.sound.events.shift(); spawnSoundRing(e.position); logEvent('event',e.name+': '+text); }
 function legs(e){ const g=new THREE.Group(), mat=c=>new THREE.MeshStandardMaterial({color:c}), add=(geo,c,x,y)=>{ const m=new THREE.Mesh(geo,mat(c)); m.position.set(x,y,0); g.add(m); };
   const ball=(r,c,x,y,z)=>{ add(new THREE.SphereGeometry(r,24,18),c,x,y); g.children.at(-1).position.z=z; };
   ball(0.6,'#39c6ff',0,1,0);
   [-0.2,0.2].forEach(x=>{ ball(0.15,'#ffffff',x,1.15,0.52); ball(0.07,'#08131c',x,1.15,0.66); });
   [-0.24,0.24].forEach(x=>{ add(new THREE.CylinderGeometry(0.09,0.09,0.45,10),'#1d6f99',x,0.28); ball(0.13,'#12384d',x,0.08,0.07); });
-  scene.remove(e.mesh); e.mesh=g; scene.add(g); e.syncMesh(); }
+  g.userData.ref=e; g.traverse(o=>{ if(o.isMesh) o.userData.ref=e; }); scene.remove(e.mesh); e.mesh=g; scene.add(g); e.syncMesh(); }
+window.__legs=legs;
 H(secOf('sel-spawn-creature'),bt('x-spec','Criar criatura expectador'));
 function secOf(id){ return $(id).closest('.panel-section'); }
 $('x-spec').onclick=()=>{ let bp=creatureBlueprints.find(b=>b.spectator);
