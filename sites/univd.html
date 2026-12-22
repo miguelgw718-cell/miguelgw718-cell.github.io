@@ -174,6 +174,20 @@ button.mini.danger:hover{border-color:var(--red);}
 #ctx-menu button:hover{background:rgba(57,255,136,0.1); color:var(--phosphor);}
 #ctx-menu button.danger:hover{background:rgba(255,95,86,0.12); color:var(--red);}
 
+/* ---------- janelas flutuantes ---------- */
+#term pre,#term input,#term span{font:inherit!important}
+.fwin{position:fixed;z-index:80;resize:both;overflow:hidden;display:none;flex-direction:column;min-width:220px;min-height:120px;border:1px solid rgba(255,255,255,.22);border-radius:14px;box-shadow:0 14px 44px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.5)}
+.fwin-h{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;cursor:move;background:linear-gradient(180deg,#2349d8,#1230a8);border-bottom:1px solid rgba(255,255,255,.18);color:#fff;user-select:none;touch-action:none;font:9px 'Press Start 2P',monospace;flex-shrink:0}
+.fwin-h b{cursor:pointer;width:18px;height:18px;border-radius:50%;background:#ff5f57;color:#5a0a06;display:flex;align-items:center;justify-content:center;font-size:9px;padding:0}
+.fwin-h b:hover{filter:brightness(1.2)}
+#inspector h3::before,#trainer-box h3::before{content:'';display:block;width:38px;height:4px;border-radius:2px;background:rgba(255,255,255,.28);margin:0 auto 10px}
+#trainer-box{border:1px solid rgba(255,255,255,.22)!important;border-radius:14px!important;box-shadow:0 14px 44px rgba(0,0,0,.6)!important;backdrop-filter:blur(10px)}
+html #inspector{position:fixed;inset:auto;left:20px;top:100px;width:min(88vw,320px);height:60vh;resize:both;border:1px solid rgba(255,255,255,.22);border-radius:14px;box-shadow:0 14px 44px rgba(0,0,0,.6);display:none;transform:none!important;transition:none;min-width:200px;min-height:120px;z-index:80}
+html #inspector.open{display:block}
+#inspector h3{cursor:move;touch-action:none}
+#trainer-modal{background:none!important;pointer-events:none;padding:0!important}
+#trainer-box{pointer-events:auto;position:fixed!important;left:40px;top:90px;resize:both;overflow:auto;width:min(480px,92vw);height:420px;max-height:none!important}
+#trainer-box h3{cursor:move;touch-action:none}
 /* ---------- Modais (treinador de IA / conversa) ---------- */
 #trainer-modal, #chat-modal, #docs-modal{
   display:none; position:fixed; inset:0; z-index:70; background:rgba(2,4,5,0.75);
@@ -897,6 +911,8 @@ arguments.get('chave')  // um campo específico, se o valor for um objeto</pre>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
 <script>
 /* =========================================================================
    UNIVERSO DIGITAL — engine baseada em ticks
@@ -1347,13 +1363,23 @@ function buildSystemsWrapper(obj){
   };
 }
 
+const PRELOAD={list:[]}, USC={code:'',interval:60,on:true};
+const PRE=()=>PRELOAD.list.filter(p=>p.on).map(p=>p.code).join('\n;')+'\n;';
+const findObj=id=>world.entities.get(id)||world.objects.get(id)||world.items.get(id)||world.objects.get('obj_'+id);
+const visOf=o=>o.vis??=({...(o.bp&&o.bp.vis||{})});
+const linkAdd=(a,b)=>{ world.links??=[]; if(a!==b&&!world.links.some(l=>l.includes(a)&&l.includes(b))) world.links.push([a,b]); };
+const linkDel=(a,b)=>{ world.links=(world.links||[]).filter(l=>!(l.includes(a)&&l.includes(b))); };
+const hexBytes=t=>String(t||'').split(/[\s,]+/).filter(Boolean).map(x=>parseInt(x,16)&255);
+function radioRead(obj,rx){ let best=null,bd=1e9; world.objects.forEach(o=>(o.components||[]).forEach(c=>{ if(c.type!=='radio_tx') return;
+  const d=Math.hypot(o.position.x-obj.position.x,o.position.y-obj.position.y,o.position.z-obj.position.z);
+  if(+c.config.channel===+rx.config.channel&&d<=+c.config.distance&&d<bd){ bd=d; best=c.data||hexBytes(c.config.data); } })); return best?[...best]:null; }
 // executor unificado de scripts — usado por onTick, onInteract, onUse, e eventos de componente
 function execScript(code, obj, argValue){
   if(!code) return;
   try{
     obj._compiledCache = obj._compiledCache || {};
-    let fn = obj._compiledCache[code];
-    if(!fn){ fn = new Function('self','systems','arguments', code); obj._compiledCache[code] = fn; }
+    const full=PRE()+code; let fn = obj._compiledCache[full];
+    if(!fn){ fn = new Function('self','systems','arguments', full); obj._compiledCache[full] = fn; }
     fn(buildSelfWrapper(obj), buildSystemsWrapper(obj), new ScriptArguments(argValue));
   }catch(err){ console.warn('erro no script', obj.id, err); logEvent('error', `script de ${obj.id}: ${err.message}`); }
 }
@@ -1365,7 +1391,7 @@ function runItemScript(itemEntry, actor, aimTarget){
   if(!code) return;
   try{
     itemEntry._compiled = itemEntry._compiled || {};
-    if(!itemEntry._compiled[code]) itemEntry._compiled[code] = new Function('self','systems','arguments', code);
+    const full=PRE()+code; if(!itemEntry._compiled[full]) itemEntry._compiled[full] = new Function('self','systems','arguments', full);
     const selfWrapper = {
       id: itemEntry.bp.id, name: itemEntry.name,
       uod: itemEntry.uod,
@@ -1379,8 +1405,8 @@ function runItemScript(itemEntry, actor, aimTarget){
       log(msg){ actor.remember('script', {msg}); },
       remember(type,data){ actor.remember(type,data); }
     };
-    const argsData = { who: wrapRefForArg(actor), target: wrapRefForArg(aimTarget) };
-    itemEntry._compiled[code](selfWrapper, buildSystemsWrapper(actor), new ScriptArguments(argsData));
+    const argsData = { who: wrapRefForArg(actor), target: aimTarget ? {x:aimTarget.position.x-actor.position.x, y:aimTarget.position.y-actor.position.y, z:aimTarget.position.z-actor.position.z} : null, target_obj: wrapRefForArg(aimTarget) };
+    itemEntry._compiled[full](selfWrapper, buildSystemsWrapper(actor), new ScriptArguments(argsData));
   }catch(err){ console.warn('erro no script do item', err); logEvent('error', `script de item: ${err.message}`); }
 }
 
@@ -1414,6 +1440,12 @@ function runComponentEvent(obj, comp, eventName, argValue){
 }
 
 const COMPONENT_DEFS = {
+  radio_tx: { label:'Gerador de rádio', events:[], eventLabels:{},
+    configFields:[{key:'distance',label:'distância (raio)',type:'number',default:20},{key:'channel',label:'canal',type:'number',default:1},{key:'data',label:'dados padrão (bytes em hex, ex: 48 69)',type:'text',default:'00'}],
+    init(o,c){ c.data=hexBytes(c.config.data); } },
+  radio_rx: { label:'Captador de rádio', events:['onReceive'], eventLabels:{onReceive:'quando recebe dados (arguments.get() = bytes)'},
+    configFields:[{key:'channel',label:'canal de leitura (padrão)',type:'number',default:1}],
+    tick(o,c){ const d=radioRead(o,c), k=JSON.stringify(d); if(k!==c._last){ c._last=k; if(d) runComponentEvent(o,c,'onReceive',d); } } },
   dano: {
     label:'Dano', eventLabels:{onDamage:'quando causa dano'}, events:['onDamage'],
     configFields:[
@@ -2458,11 +2490,12 @@ class Entity extends SimObject {
       case 'sound': this.makeSound(Math.max(0.3,args.intensity)); this.remember('sound',{}); break;
       case 'pickup': {
         const it = pickTargetByDirection(seen, args.angle, 1.6, s=> s.ref instanceof WorldItem);
-        if(it){ this.inventory.push({name:it.ref.name, uod:{...it.ref.uod}, bp:it.ref.bp}); this.remember('pickup',{item:it.ref.name}); it.ref.destroy(); }
+        if(it && this.inventory.length<slots(this)){ this.inventory.push({name:it.ref.name, uod:{...it.ref.uod}, bp:it.ref.bp}); this.remember('pickup',{item:it.ref.name}); it.ref.destroy(); }
         break;
       }
       case 'useItem': {
-        if(this.inventory.length){
+        if(this.inventory.at(-1)?.bp?.needsFree && this.inventory.length>=slots(this)){ this.think('preciso de 1 slot livre'); if(possessed===this) posLog('precisa de 1 slot livre'); }
+        else if(this.inventory.length){
           const it=this.inventory[this.inventory.length-1];
           if(it.bp && it.bp.energyValue) this.energy = Math.min(100, this.energy+it.bp.energyValue);
           this.remember('useItem',{item:it.name});
@@ -2481,7 +2514,7 @@ class Entity extends SimObject {
       }
       case 'give': {
         const t = pickTargetByDirection(seen, args.angle, 2.2, s=> s.ref instanceof Entity);
-        if(t && this.inventory.length){
+        if(t && this.inventory.length && t.ref.inventory.length<slots(t.ref)){
           const it = this.inventory.pop(); t.ref.inventory.push(it);
           this.think(`dei ${it.name} para ${t.ref.name} #${t.ref.id}`);
           t.ref.think(`recebi ${it.name} de ${this.name} #${this.id}`); t.ref.remember('received',{item:it.name,from:this.id});
@@ -2504,6 +2537,7 @@ class Entity extends SimObject {
           this.think(`ataquei ${target.ref.name}`);
           target.ref.think(`fui atacado por ${this.name}`);
           target.ref.remember('attacked', {by:this.name}); target.ref.attackedBy={ref:this,tick:world.tick};
+          this.attacks=(this.attacks||0)+1; if(target.ref.hp<=0) this.kills=(this.kills||0)+1;
           logEvent('event', `${this.name} atacou ${target.ref.name} (${dmg.toFixed(0)} dano)`);
         }
         break;
@@ -3671,7 +3705,7 @@ document.getElementById('sv-export').onclick=()=>{
 };
 document.getElementById('sv-import').onchange=e=>{
   const f=e.target.files[0]; if(!f) return; const r=new FileReader();
-  r.onload=()=>{ try{ loadWorld(JSON.parse(r.result)); }catch(err){ alert('arquivo inválido: '+err.message); } };
+  r.onload=()=>{ try{ loadWorld(JSON.parse(r.result)); world.imported=Date.now(); }catch(err){ alert('arquivo inválido: '+err.message); } };
   r.readAsText(f); e.target.value='';
 };
 renderSaves();
@@ -3774,6 +3808,696 @@ document.getElementById('chat-send').onclick = ()=>{
 document.getElementById('chat-input').addEventListener('keydown', e=>{ if(e.key==='Enter') document.getElementById('chat-send').click(); });
 
 emptyCheck();
+</script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id), on={}, V=THREE.Vector3;
+const rnd=()=>(Math.random()-0.5)*worldSize;
+let base=world.temperature, meteors=[], plants=[], quake=0, flash=0, hist=[], dayMin=12;
+
+function section(title,after){ const d=document.createElement('div'); d.className='panel-section'; d.innerHTML='<div class="panel-title">'+title+'</div>'; after.after(d); return d; }
+const secOf=id=>$(id).closest('.panel-section');
+function sw(box,key,label,extra='',fn){
+  box.insertAdjacentHTML('beforeend',`<div class="toggle"><span>${label}</span><div class="switch" id="sw-x-${key}"></div></div>${extra?`<div id="xw-${key}" style="display:none">${extra}</div>`:''}`);
+  on[key]=false;
+  $('sw-x-'+key).onclick=()=>set(key,!on[key]);
+  sw.fn[key]=fn;
+}
+sw.fn={};
+function set(key,v){ on[key]=v; setSwitch('sw-x-'+key,v); if($('xw-'+key)) $('xw-'+key).style.display=v?'block':'none'; if(sw.fn[key]) sw.fn[key](v); }
+const btn=(id,t)=>`<button class="mini" id="${id}">${t}</button>`;
+const range=(id,l,min,max,val)=>`<div class="row"><span>${l}</span><input type="range" id="${id}" min="${min}" max="${max}" value="${val}"><span class="val" id="${id}-v">${val}</span></div>`;
+
+// ---------- visuais
+function cloud(n,color,size,spread,h){ const g=new THREE.BufferGeometry(), a=new Float32Array(n*3);
+  for(let i=0;i<n;i++){ a[i*3]=(Math.random()-0.5)*spread; a[i*3+1]=Math.random()*h; a[i*3+2]=(Math.random()-0.5)*spread; }
+  g.setAttribute('position',new THREE.BufferAttribute(a,3));
+  const p=new THREE.Points(g,new THREE.PointsMaterial({color,size,fog:false})); p.visible=false; p.frustumCulled=false; scene.add(p); return p; }
+const rain=cloud(1500,0x7fb4ff,0.14,80,30), snow=cloud(900,0xffffff,0.25,80,30), stars=cloud(700,0xffffff,1.2,500,220);
+function fall(p,speed,drift){ const a=p.geometry.attributes.position;
+  for(let i=0;i<a.count;i++){ let y=a.getY(i)-speed; if(y<0) y+=30; a.setY(i,y); if(drift) a.setX(i,a.getX(i)+Math.sin(world.tick*0.05+i)*drift); }
+  a.needsUpdate=true; p.position.set(camTarget.x,0,camTarget.z); }
+const ball=(r,color)=>{ const m=new THREE.Mesh(new THREE.SphereGeometry(r,16,12),new THREE.MeshBasicMaterial({color,fog:false})); m.visible=false; scene.add(m); return m; };
+const sunM=ball(7,0xffe27a), moonM=ball(5,0xcfd8ff), attractor=ball(0.7,0xb46cff);
+const ring=color=>{ const m=new THREE.Mesh(new THREE.TorusGeometry(1.1,0.15,8,32),new THREE.MeshBasicMaterial({color})); m.visible=false; scene.add(m); return m; };
+const portA=ring(0x2ad4ff), portB=ring(0xff9a2a); portA.position.set(-8,1.2,0); portB.position.set(8,1.2,0);
+const bolt=new THREE.PointLight(0xdde8ff,0,60); scene.add(bolt);
+const bodies=()=>[...world.entities.values(),...world.objects.values(),...world.items.values()].filter(o=>o.physics&&!o.physics.static||o.brain);
+function hurt(p,r,dmg){ world.entities.forEach(e=>{ if(Math.hypot(e.position.x-p.x,e.position.z-p.z)<r) e.hp-=dmg; }); }
+
+// ---------- eventos
+function strike(){ const e=[...world.entities.values()], t=e.length&&Math.random()<0.3?e[Math.random()*e.length|0].position:{x:rnd(),z:rnd()};
+  bolt.position.set(t.x,6,t.z); flash=6; hurt(t,2,35); logEvent('event','raio caiu'); }
+function meteor(){ const m=ball(1.2,0xff6a2a); m.visible=true; m.position.set(rnd(),45,rnd()); meteors.push(m); logEvent('event','meteoro a caminho'); }
+function shake(){ quake=100; logEvent('event','terremoto'); }
+function addPlant(){ const m=new THREE.Mesh(new THREE.ConeGeometry(0.5,1.4,7),new THREE.MeshStandardMaterial({color:0x3fae49}));
+  m.position.set(rnd()*0.9,0,rnd()*0.9); m.castShadow=true; scene.add(m); plants.push({m,g:0.1}); }
+function clearExtra(){ [...meteors,...plants.map(p=>p.m)].forEach(m=>scene.remove(m)); meteors=[]; plants=[]; hist=[]; quake=0; }
+
+// ---------- menus
+const climate=section('CLIMA',secOf('range-temp'));
+sw(climate,'rain','chuva','',v=>{ rain.visible=v; if(v&&on.snow) set('snow',false); });
+sw(climate,'snow','neve','',v=>{ snow.visible=v; if(v&&on.rain) set('rain',false); });
+sw(climate,'bolt','raios',btn('x-strike','cair um raio agora'));
+sw(climate,'season','estações do ano','<div class="row"><span id="x-season-name">—</span></div>');
+sw(climate,'plants','plantas que dão comida','',v=>plants.forEach(p=>p.m.visible=v));
+const dis=section('DESASTRES',climate);
+sw(dis,'meteor','meteoros',btn('x-meteor','lançar meteoro agora'),v=>{ if(!v){ meteors.forEach(m=>scene.remove(m)); meteors=[]; } });
+sw(dis,'quake','terremotos',btn('x-shake','tremer agora'),v=>{ if(!v){ quake=0; $('canvas-container').style.transform=''; } });
+const law=secOf('range-temp');
+sw(law,'life','temperatura afeta vida e água','',v=>{ if(!v) world.objects.forEach(thaw); });
+sw(law,'point','gravidade pontual',range('x-force','força',1,15,5)+btn('x-here','mover para o centro da câmera'),v=>attractor.visible=v);
+sw(law,'portal','portais',btn('x-pa','portal azul aqui')+btn('x-pb','portal laranja aqui'),v=>portA.visible=portB.visible=v);
+const sim=secOf('tickbar');
+sw(sim,'sky','sol, lua e estrelas visíveis','',v=>{ if(!v) sunM.visible=moonM.visible=stars.visible=false; updateLighting(); });
+sw(sim,'time','controlar hora e duração do dia',range('x-hour','hora do dia',0,23,0)+range('x-day','dia (min reais)',1,60,12));
+const logs=$('tab-logs'), gs=document.createElement('div'); gs.className='panel-section'; gs.innerHTML='<div class="panel-title">POPULAÇÃO</div>'; logs.prepend(gs);
+sw(gs,'graph','gráficos de população','<canvas id="x-graph" width="260" height="110" style="width:100%"></canvas><div style="font-size:10px"><span style="color:#39ff88">■ criaturas</span> <span style="color:#ffcf4a">■ plantas maduras</span> <span style="color:#4ab8ff">■ objetos</span></div>',v=>v&&draw());
+
+$('x-strike').onclick=strike; $('x-meteor').onclick=meteor; $('x-shake').onclick=shake;
+const here=(m,y)=>m.position.set(camTarget.x,y,camTarget.z);
+$('x-here').onclick=()=>here(attractor,2); $('x-pa').onclick=()=>here(portA,1.2); $('x-pb').onclick=()=>here(portB,1.2);
+$('x-force').oninput=e=>$('x-force-v').textContent=e.target.value;
+$('x-hour').oninput=e=>{ $('x-hour-v').textContent=e.target.value; world.minutes=Math.floor(world.minutes/1440)*1440+e.target.value*60; updateHUD(); };
+$('x-day').oninput=e=>{ dayMin=+e.target.value; $('x-day-v').textContent=dayMin; };
+$('range-temp').oninput=e=>{ base=+e.target.value; $('val-temp').textContent=base; climateTemp(); updateHUD(); };
+
+// ---------- regras
+function climateTemp(){ let t=base;
+  if(on.season){ const d=(world.minutes/1440)%365, o=Math.cos((d-15)/365*Math.PI*2); t+=12*o;
+    $('x-season-name').textContent=d<80||d>=355?'verão':d<172?'outono':d<266?'inverno':'primavera'; }
+  if(on.snow) t-=18; if(on.rain) t-=3;
+  world.temperature=Math.round(t); }
+function thaw(o){ if(o.shape!=='liquid'||!o.mesh||!o.mesh.material) return; o._dry=false; o.mesh.visible=true; if(o._col){ o.mesh.material.color.copy(o._col); o._col=null; } }
+function water(o){ const t=world.temperature; if(o.shape!=='liquid'||!o.mesh.material) return; thaw(o);
+  if(t<=0){ o._col=o.mesh.material.color.clone(); o.mesh.material.color.set(0xdff6ff); o.mesh.position.y=o.position.y; }
+  else if(t>=45){ o._dry=true; o.mesh.visible=false; } }
+const oldWater=waterAt; waterAt=(x,z)=>{ const o=oldWater(x,z); return o&&o._dry?null:o; };
+
+function step(dt){
+  climateTemp();
+  if(on.time) world.minutes+=1440/(dayMin*60*world.tickRate)-MIN_PER_TICK;
+  if(on.rain) fall(rain,0.6); if(on.snow) fall(snow,0.08,0.02);
+  if(on.bolt&&Math.random()<(on.rain?0.008:0.002)) strike();
+  if(flash>0) flash--; bolt.intensity=flash%2?6:0;
+  if(on.meteor&&Math.random()<0.0008) meteor();
+  meteors=meteors.filter(m=>{ m.position.y-=28*dt; if(m.position.y>0.5) return true;
+    hurt(m.position,6,60); spawnParticleEffect({x:m.position.x,y:0.5,z:m.position.z},'#ff6a2a','burst',2,1.5,2); scene.remove(m); return false; });
+  if(on.quake&&Math.random()<0.0006) shake();
+  if(quake>0){ quake--; $('canvas-container').style.transform=quake?`translate(${Math.random()*8-4}px,${Math.random()*8-4}px)`:'';
+    bodies().forEach(o=>{ o.position.x+=(Math.random()-0.5)*0.15; o.position.z+=(Math.random()-0.5)*0.15; if(o.brain) o.hp-=0.05; }); }
+  if(on.life){ const t=world.temperature, d=t<0?-t:t>40?t-40:0; if(d) world.entities.forEach(e=>e.hp-=d*0.004); world.objects.forEach(water); }
+  if(on.plants){
+    if(plants.length<30&&Math.random()<(on.rain?0.04:0.015)) addPlant();
+    const t=world.temperature, grow=t<=0||t>=45?0:(on.rain?0.004:0.0015);
+    plants.forEach(p=>{ p.g=Math.min(1,p.g+grow); p.m.scale.setScalar(p.g); p.m.position.y=0.7*p.g; p.m.material.color.set(p.g>=1?0xd9b13b:0x3fae49);
+      if(p.g>=1) for(const e of world.entities.values()) if(e.energy<90&&Math.hypot(e.position.x-p.m.position.x,e.position.z-p.m.position.z)<1.5){ e.energy=Math.min(100,e.energy+35); p.g=0.1; break; } });
+  }
+  if(on.point) bodies().forEach(o=>{ const d=new V().subVectors(attractor.position,o.position), l=d.length();
+    if(l>0.8){ d.multiplyScalar(+$('x-force').value*dt/l); o.position.x+=d.x; o.position.z+=d.z; o.position.y+=d.y*0.5; } });
+  if(on.portal) bodies().forEach(o=>{ if(o._port>world.tick) return;
+    for(const [a,b] of [[portA,portB],[portB,portA]]) if(Math.hypot(o.position.x-a.position.x,o.position.z-a.position.z)<1.2&&o.position.y<3){
+      o.position.x=b.position.x; o.position.z=b.position.z; o._port=world.tick+60; o.syncMesh(); break; } });
+  if(world.tick%20===0){ hist.push([world.entities.size,plants.filter(p=>p.g>=1).length,world.objects.size]); if(hist.length>120) hist.shift(); if(on.graph){ try{ draw(); }catch(e){ set('graph',false); logEvent('error','gráfico desligado: '+e.message); } } }
+}
+function draw(){ const c=$('x-graph'), g=c&&c.getContext&&c.getContext('2d'); if(!g) return; const max=Math.max(5,...hist.flat()); g.clearRect(0,0,260,110);
+  g.fillStyle='#8a9'; g.fillText('máx '+max,2,10);
+  ['#39ff88','#ffcf4a','#4ab8ff'].forEach((col,k)=>{ g.strokeStyle=col; g.beginPath(); hist.forEach((h,i)=>g.lineTo(i*260/119,108-h[k]/max*94)); g.stroke(); }); }
+
+const oldTick=doTick; doTick=dt=>{ step(dt); oldTick(dt); };
+const oldLight=updateLighting; updateLighting=()=>{ oldLight(); if(!on.sky) return;
+  const a=((world.minutes%1440)/1440-0.25)*Math.PI*2, c=camera.position;
+  sunM.position.set(c.x+Math.cos(a)*200,Math.sin(a)*200,c.z-60); moonM.position.set(c.x-Math.cos(a)*200,-Math.sin(a)*200,c.z-60);
+  sunM.visible=sunM.position.y>-5; moonM.visible=moonM.position.y>-5; stars.visible=Math.sin(a)<0; stars.position.set(c.x,5,c.z); };
+
+// ---------- correções: limpar e salvar/carregar
+const oldClear=$('btn-clear').onclick;
+$('btn-clear').onclick=()=>{ world.projectiles.forEach(p=>scene.remove(p.mesh)); world.projectiles.clear(); pendingSpawns.length=0; clearExtra(); oldClear(); };
+const oldSave=serializeWorld; serializeWorld=()=>{ const d=oldSave(); d.temperature=base;
+  d.extra={on:{...on},dayMin,pts:[attractor,portA,portB].map(m=>m.position.toArray()),force:$('x-force').value}; return d; };
+const oldLoad=loadWorld; loadWorld=d=>{ Object.keys(on).forEach(k=>set(k,false)); clearExtra(); world.projectiles.forEach(p=>p.destroy()); oldLoad(d);
+  base=d.temperature; const x=d.extra;
+  if(x){ dayMin=x.dayMin; $('x-day').value=dayMin; $('x-day-v').textContent=dayMin; $('x-force').value=x.force; $('x-force-v').textContent=x.force;
+    [attractor,portA,portB].forEach((m,i)=>m.position.fromArray(x.pts[i])); Object.entries(x.on).forEach(([k,v])=>set(k,v)); }
+  setSwitch('sw-wind',world.physics.wind);
+  for(const [id,v] of [['gravity',world.physics.gravityForce],['wind',world.physics.windForce],['bounce',world.physics.bounce],['drag',world.physics.drag],['temp',base]]){ $('range-'+id).value=v; $('val-'+id).textContent=v; }
+  climateTemp(); updateHUD(); };
+})();
+</script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id), H=(el,h,pos='beforeend')=>el.insertAdjacentHTML(pos,h), isOn=id=>$(id).classList.contains('on');
+const tg=(id,l)=>`<div class="toggle"><span>${l}</span><div class="switch" id="${id}"></div></div>`, bt=(id,l)=>`<button class="mini" id="${id}">${l}</button>`;
+const bind=id=>$(id).onclick=()=>$(id).classList.toggle('on'), say=(e,t)=>{ e.think&&e.think(t); if(possessed===e) posLog(t); };
+
+// opções de criatura e item
+H($('ce-save'),`<div class="row"><span>slots de inventário</span><input type="number" id="ce-slots" min="0" max="12" value="2" style="width:60px"></div>`+tg('ce-talk','criatura se comunica')+tg('ce-craft','criatura pode craftar itens')+tg('ce-build','criatura constrói')+tg('ce-evolve','evolução'),'beforebegin');
+['ce-talk','ce-craft','ce-build','ce-evolve'].forEach(bind);
+H($('ci-save'),tg('ci-needsfree','exige 1 slot livre para usar')+tg('ci-material','é material (fabricar e construir)'),'beforebegin'); bind('ci-needsfree'); bind('ci-material');
+const save1=$('ce-save').onclick; $('ce-save').onclick=e=>{ save1(e); Object.assign(creatureBlueprints.at(-1),{slots:+$('ce-slots').value,talk:isOn('ce-talk'),craft:isOn('ce-craft'),build:isOn('ce-build'),evolve:isOn('ce-evolve')}); };
+const save2=$('ci-save').onclick; $('ci-save').onclick=e=>{ save2(e); Object.assign(itemBlueprints.at(-1),{needsFree:isOn('ci-needsfree'),material:isOn('ci-material'),builds:$('ci-builds').value?{shape:$('ci-builds').value,size:+$('ci-bsize').value||1}:null}); };
+
+// materiais, crafts e construção
+const blocks=[]; let recipes=[{a:'Madeira',b:'Pedra',out:'Machado'}];
+function itemBp(name,material,color){ let b=itemBlueprints.find(i=>i.name===name);
+  if(!b){ const model=itemBlueprints[0]; b={shape:'box',width:0.4,height:0.4,depth:0.4,scale:0.5,...JSON.parse(JSON.stringify(model||{})),id:'bp_x_'+name+Date.now(),name,color,material,onUse:null,projectile:null,useParts:false,consumable:!material,builds:material?{shape:'box',size:1}:null}; itemBlueprints.push(b); refreshBlueprintLists(); refreshSpawnSelects(); }
+  return b; }
+const drop=(name,color)=>queueSpawn('item',new WorldItem({x:camTarget.x+Math.random()*2-1,y:1,z:camTarget.z+Math.random()*2-1},itemBp(name,true,color)));
+function craft(e){ for(const r of recipes){ const i=e.inventory.findIndex(x=>x.name===r.a), j=e.inventory.findIndex((x,k)=>x.name===r.b&&k!==i);
+  if(i<0||j<0) continue; e.inventory=e.inventory.filter((_,k)=>k!==i&&k!==j); const bp=itemBp(r.out,false,'#c0c8d0'); e.inventory.push({name:bp.name,uod:{},bp}); say(e,'fabriquei '+r.out); return true; } return false; }
+function block(p,color,b){ b=b||{shape:'box',size:1}; const z=+b.size||1, geo=b.shape==='sphere'?new THREE.SphereGeometry(0.5*z,16,12):b.shape==='cylinder'?new THREE.CylinderGeometry(0.5*z,0.5*z,z,16):b.shape==='wall'?new THREE.BoxGeometry(3*z,2*z,0.3*z):new THREE.BoxGeometry(z,z,z); const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color})); m.userData.b=b; m.position.copy(p); m.castShadow=m.receiveShadow=true; scene.add(m); blocks.push(m); }
+function build(e){ const i=e.inventory.findIndex(x=>x.bp&&x.bp.material&&x.bp.builds!==null); if(i<0) return false; const it=e.inventory.splice(i,1)[0];
+  const x=Math.round(e.position.x+Math.sin(e.heading)*1.3), z=Math.round(e.position.z+Math.cos(e.heading)*1.3);
+  block(new THREE.Vector3(x,0.5+blocks.filter(b=>b.position.x===x&&b.position.z===z).length,z),it.bp.color||'#8a6a45',it.bp.builds||undefined); say(e,'construí com '+it.name); return true; }
+H($('tab-item'),`<div class="panel-section"><div class="panel-title">MATERIAIS E CRAFTS</div>${bt('m-wood','+ madeira')}${bt('m-stone','+ pedra')}<div id="m-list" style="font-size:11px;margin:6px 0"></div><input id="m-a" placeholder="material A"><input id="m-b" placeholder="material B"><input id="m-o" placeholder="resultado">${bt('m-add','+ receita')}</div>`);
+const list=()=>$('m-list').textContent=recipes.map(r=>`${r.a} + ${r.b} = ${r.out}`).join(' | '); list();
+$('m-wood').onclick=()=>drop('Madeira','#8a5a2b'); $('m-stone').onclick=()=>drop('Pedra','#8d9296');
+$('m-add').onclick=()=>{ const [a,b,out]=['m-a','m-b','m-o'].map(i=>$(i).value.trim()); if(a&&b&&out){ recipes.push({a,b,out}); list(); } };
+
+// comunicação: mensagens montadas a partir do estado da criatura
+const dist=(a,b)=>Math.hypot(a.position.x-b.position.x,a.position.z-b.position.z);
+const nature=o=>o.kills?'criatura que mata':o.attacks?'criatura que ataca':o.helps?'criatura que ajuda':'criatura pacífica';
+function message(e,intent){ const near=[...world.entities.values()].filter(o=>o!==e&&dist(o,e)<12).sort((a,b)=>dist(a,e)-dist(b,e));
+  const bad=near.find(o=>o.kills||o.attacks), local=`${e.position.x.toFixed(1)},${e.position.z.toFixed(1)}`, energia=Math.round(e.energy), itens=e.inventory.map(i=>i.name).join(', ')||'nenhum';
+  const tipo=intent||(e.hp<e.maxHp*0.4?'ajuda':e.energy<40?'comida':bad?'pessoa é':near[0]&&Math.random()<0.3?'pessoa é':e.inventory.length?'oferta':'saudacao');
+  const m={tipo}, who=bad||near[0];
+  if(tipo==='pessoa é') Object.assign(m,who?{criatura:who.name+' #'+who.id,'oque é':nature(who)}:{criatura:e.name+' #'+e.id,'oque é':nature(e)});
+  else if(tipo==='ajuda') Object.assign(m,{problema:'ferido',hp:Math.round(e.hp),local});
+  else if(tipo==='comida') Object.assign(m,{energia,local});
+  else if(tipo==='perigo') Object.assign(m,{ameaça:bad?bad.name+' #'+bad.id:'desconhecida',local});
+  else if(tipo==='oferta') Object.assign(m,{itens,local});
+  else m.humor=e.energy<40?'faminto':'calmo';
+  return {m,who:tipo==='pessoa é'?who||e:tipo==='perigo'?bad:null}; }
+function talk(e,intent){ const {m,who}=message(e,intent), text=Object.entries(m).map(([k,v])=>k+': '+v).join(' | ');
+  speakAs2(e,text);
+  world.entities.forEach(o=>{ if(o===e||!o.bp.talk||dist(o,e)>12) return;
+    o.inbox={de:e.name+' #'+e.id,...m}; o.remember&&o.remember('msg',o.inbox);
+    const to=t=>Math.atan2(t.position.x-o.position.x,t.position.z-o.position.z);
+    if(m.tipo==='pessoa é'&&who!==o){ (o.knows??={})[m.criatura]=m['oque é']; if(/mata|ataca/.test(m['oque é'])) o.heading=to(who)+Math.PI; }
+    else if(m.tipo==='perigo') o.heading=to(who||e)+Math.PI;
+    else if(m.tipo==='ajuda'||m.tipo==='oferta') o.heading=to(e);
+    else if(m.tipo==='comida'){ const i=o.inventory.findIndex(x=>x.bp&&x.bp.energyValue); if(i>=0&&e.inventory.length<slots(e)){ e.inventory.push(o.inventory.splice(i,1)[0]); o.helps=(o.helps||0)+1; say(o,'dei comida a '+e.name); } } }); }
+
+// expectador em primeira pessoa
+function legs(e){ const g=new THREE.Group(), mat=c=>new THREE.MeshStandardMaterial({color:c}), add=(geo,c,x,y)=>{ const m=new THREE.Mesh(geo,mat(c)); m.position.set(x,y,0); g.add(m); };
+  const ball=(r,c,x,y,z)=>{ add(new THREE.SphereGeometry(r,24,18),c,x,y); g.children.at(-1).position.z=z; };
+  ball(0.6,'#39c6ff',0,1,0);
+  [-0.2,0.2].forEach(x=>{ ball(0.15,'#ffffff',x,1.15,0.52); ball(0.07,'#08131c',x,1.15,0.66); });
+  [-0.24,0.24].forEach(x=>{ add(new THREE.CylinderGeometry(0.09,0.09,0.45,10),'#1d6f99',x,0.28); ball(0.13,'#12384d',x,0.08,0.07); });
+  scene.remove(e.mesh); e.mesh=g; scene.add(g); e.syncMesh(); }
+H(secOf('sel-spawn-creature'),bt('x-spec','Criar criatura expectador'));
+function secOf(id){ return $(id).closest('.panel-section'); }
+$('x-spec').onclick=()=>{ let bp=creatureBlueprints.find(b=>b.spectator);
+  if(!bp){ $('ce-save').onclick(); bp=creatureBlueprints.at(-1); Object.assign(bp,{name:'Expectador',spectator:true,brainType:'decisiontree',rules:[],treeDefault:'idle',talk:true,craft:false,build:false,evolve:false,slots:2,onTick:null,useParts:false,animations:[]}); refreshBlueprintLists(); refreshSpawnSelects(); }
+  const e=new Entity({x:camTarget.x,y:0,z:camTarget.z},bp); legs(e); world.entities.set(e.id,e); emptyCheck(); startPossess(e); };
+const follow=followPossessed; followPossessed=()=>{ if(!possessed||!possessed.bp.spectator||!world.entities.has(possessed.id)) return follow();
+  const p=possessed.position, f=camForward(); possessed.mesh.visible=false; camera.position.set(p.x,p.y+1,p.z); camera.lookAt(p.x+f.x,p.y+1+f.y,p.z+f.z); updatePossessHUD(); };
+const stop=stopPossess; stopPossess=()=>{ const sp=possessed&&possessed.bp.spectator?possessed:null; if(possessed&&possessed.mesh) possessed.mesh.visible=true; stop(); updateCamera(); if(sp){ sp.destroy(); emptyCheck(); updateHUD(); } };
+H($('possess-exit'),`<div><select id="p-int"><option>saudacao</option><option>ajuda</option><option>comida</option><option>perigo</option><option>oferta</option><option>pessoa é</option></select>${bt('p-talk','comunicar')}${bt('p-craft','craftar')}${bt('p-build','construir')}</div>`,'beforebegin');
+$('p-talk').onclick=()=>possessed&&talk(possessed,$('p-int').value); $('p-craft').onclick=()=>possessed&&craft(possessed); $('p-build').onclick=()=>possessed&&build(possessed);
+
+// evolução e comportamentos
+function mutate(e){ const f=()=>0.92+Math.random()*0.16; const k=f(); e.gsize=(e.gsize||1)*k; e.mesh.scale.multiplyScalar(k); e.maxHp*=f();
+  if(Math.random()<0.1) e.extraSlots=(e.extraSlots||0)+1;
+  e.mesh.traverse(o=>{ if(o.isMesh&&o.material.color) o.material.color.offsetHSL(Math.random()*0.08-0.04,0,0); }); e.generation=(e.generation||0)+1; }
+const rep=reproduce; reproduce=(a,b)=>{ const c=rep(a,b); if(c&&c.bp.evolve) mutate(c); return c; };
+const tick0=doTick; doTick=dt=>{ tick0(dt); world.entities.forEach(e=>{ if(possessed===e||(world.tick+(+String(e.id).replace(/\D/g,'')||0)*7)%100) return;
+  if(e.bp.talk) talk(e); if(e.bp.craft) craft(e); if(e.bp.build&&Math.random()<0.5) build(e); if(e.bp.evolve&&Math.random()<0.07) mutate(e); });
+  plugins.forEach(p=>p.on&&p.tick&&run(()=>p.tick(world))); };
+
+// terminal e plug-ins
+const store=(k,v)=>{ try{ if(v===undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k,JSON.stringify(v)); }catch(e){ return null; } };
+let uni=0, plugins=[], cmds={}; const universes={};
+H(document.body,`<div id="term" style="display:none;position:fixed;inset:auto 0 0 0;height:45%;z-index:999;background:#04070a;color:#39ff88;font:12px monospace;padding:8px;flex-direction:column"><div id="t-scroll" style="flex:1;overflow:auto"><pre id="t-out" style="margin:0;white-space:pre-wrap">digite help</pre><div style="display:flex"><span id="t-ps">0:/~#&nbsp;</span><input id="t-in" style="flex:1;background:none;border:0;color:inherit;font:inherit"></div></div></div>`);
+H($('btn-docs'),'<div class="icon-btn" id="btn-term" style="pointer-events:auto">&gt;_</div>','beforebegin');
+const termLog=[]; const out=t=>{ termLog.push(String(t)); if(termLog.length>500) termLog.shift(); $('t-out').textContent+='\n'+t; $('t-scroll').scrollTop=1e9; };
+function run(fn){ try{ return fn(); }catch(e){ out('erro: '+e.message); } }
+// extensão de classes
+const CLS={
+  SimObject:[()=>SimObject,v=>SimObject=v], Entity:[()=>Entity,v=>Entity=v], WorldObject:[()=>WorldObject,v=>WorldObject=v],
+  WorldItem:[()=>WorldItem,v=>WorldItem=v], Projectile:[()=>Projectile,v=>Projectile=v], BrainNeural:[()=>BrainNeural,v=>BrainNeural=v],
+  BrainLLM:[()=>BrainLLM,v=>BrainLLM=v], BrainDecisionTree:[()=>BrainDecisionTree,v=>BrainDecisionTree=v],
+  Will:[()=>Will,v=>Will=v], HormoneSystem:[()=>HormoneSystem,v=>HormoneSystem=v] };
+const ORIG=Object.fromEntries(Object.entries(CLS).map(([n,[get]])=>[n,get()]));
+const PARENT=Object.fromEntries(Object.entries(ORIG).map(([n,C])=>[n,[Object.getPrototypeOf(C),Object.getPrototypeOf(C.prototype)]]));
+const relink=(C,ctor,proto)=>{ Object.setPrototypeOf(C,ctor); Object.setPrototypeOf(C.prototype,proto); };
+function refit(o){ if(!o||typeof o!=='object') return;
+  for(let pr=Object.getPrototypeOf(o);pr;pr=Object.getPrototypeOf(pr)){
+    const n=Object.keys(ORIG).find(k=>ORIG[k].prototype===pr);
+    if(n){ Object.setPrototypeOf(o,CLS[n][0]().prototype); return; } } }
+function rebuild(){
+  for(const n in ORIG){ CLS[n][1](ORIG[n]); relink(ORIG[n],...PARENT[n]); }
+  plugins.forEach(p=>p.on&&(p.ext||[]).forEach(({name,factory})=>run(()=>{
+    const Old=CLS[name][0](), New=factory(Old);
+    if(typeof New!=='function'||!(New.prototype instanceof Old)) throw new Error('extend '+name+': retorne "class extends Base"');
+    CLS[name][1](New);
+    for(const k in ORIG) if(Object.getPrototypeOf(ORIG[k])===Old) relink(ORIG[k],New,New.prototype);
+  })));
+  [world.entities,world.objects,world.items,world.projectiles].forEach(m=>m.forEach(o=>{ refit(o); Object.values(o).forEach(v=>{ if(v&&typeof v==='object'&&!v.isObject3D&&v!==o.bp) refit(v); }); }));
+  pendingSpawns.forEach(s=>refit(s.instance));
+}
+
+// extensão de menus (tudo é desfeito ao desligar o plug-in)
+const clean=t=>(t||'').trim().toLowerCase();
+function find(t){
+  if(t instanceof Element) return t;
+  try{ const q=document.querySelector(t); if(q&&/^[#.\[]/.test(t)) return q; }catch(e){}
+  const all=[...document.querySelectorAll('#admin-menu :is(.tab-btn,.panel-title,button,.toggle>span,.row>span,.field>label),#ctx-menu button')];
+  const el=all.find(x=>clean(x.textContent)===clean(t))||all.find(x=>clean(x.textContent).includes(clean(t)));
+  if(!el) throw new Error('menu não encontrado: '+t); return el;
+}
+const boxOf=el=>el.matches('.panel-title')?el.closest('.panel-section'):el.matches('span,label')?el.parentElement:el;
+function menuApi(p){
+  const undo=f=>p.undo.push(f), made=el=>{ undo(()=>el.remove()); return el; };
+  const el=(tag,cls,parent)=>{ const e=document.createElement(tag); e.className=cls; parent.appendChild(e); return made(e); };
+  const target=t=>{ if(t instanceof Element) return t; const tab=$('tab-'+clean(t)); if(tab) return tab; return boxOf(find(t)); };
+  const safe=f=>(...a)=>run(()=>f(...a));
+  const line=(t,cls,label)=>{ const d=el('div',cls,target(t)); const s=document.createElement('span'); s.textContent=label; d.appendChild(s); return d; };
+  return {
+    addTab(id,label){ if($('tab-'+id)) throw new Error('aba já existe: '+id);
+      const b=el('button','tab-btn',$('tabs')); b.textContent=label||id; b.dataset.tab=id;
+      const panel=el('div','tab-panel',$('admin-menu')); panel.id='tab-'+id;
+      b.onclick=()=>{ document.querySelectorAll('.tab-btn,.tab-panel').forEach(x=>x.classList.remove('active')); b.classList.add('active'); panel.classList.add('active'); logsTabActive=false; };
+      undo(()=>{ if(panel.classList.contains('active')) document.querySelector('.tab-btn[data-tab="universo"]').click(); });
+      return panel; },
+    addSection(tab,title){ const s=el('div','panel-section',target(tab)), h=document.createElement('div'); h.className='panel-title'; h.textContent=title; s.appendChild(h); return s; },
+    addButton(t,label,fn){ const b=el('button','act',target(t)); b.textContent=label; b.onclick=safe(fn); return b; },
+    addToggle(t,label,fn,start=false){ const d=line(t,'toggle',label), sw=document.createElement('div'); sw.className='switch'+(start?' on':''); d.appendChild(sw); sw.onclick=safe(()=>fn(sw.classList.toggle('on'))); return d; },
+    addSlider(t,label,min,max,value,fn){ const d=line(t,'row',label), i=document.createElement('input'), v=document.createElement('span'); Object.assign(i,{type:'range',min,max,step:(max-min)/100<1?(max-min)/100:1,value}); v.className='val'; v.textContent=i.value; d.append(i,v); i.oninput=safe(()=>{ v.textContent=i.value; fn(+i.value); }); return d; },
+    addContext(label,fn){ const b=el('button','',$('ctx-menu')); b.textContent=label; b.onclick=safe(e=>{ e.stopPropagation(); const ref=ctxTarget; closeContextMenu(); fn(ref); }); return b; },
+    edit(t,{label,onClick,hidden}={}){ const x=find(t);
+      if(label!==undefined){ const n=[...x.childNodes].reverse().find(n=>n.nodeType===3&&n.textContent.trim()); if(n){ const old=n.textContent; n.textContent=label; undo(()=>n.textContent=old); } else { const node=document.createTextNode(label); x.appendChild(node); undo(()=>node.remove()); } }
+      if(onClick){ const old=x.onclick; x.onclick=safe(e=>onClick(e,()=>old&&old.call(x,e))); undo(()=>x.onclick=old); }
+      if(hidden!==undefined){ const box=boxOf(x), old=box.style.display; box.style.display=hidden?'none':''; undo(()=>box.style.display=old); }
+      return x; },
+    remove(t){ return this.edit(t,{hidden:true}); }
+  };
+}
+
+function unload(p){ p.tick=null; p.fsops=[]; (p.undo||[]).reverse().forEach(f=>run(f)); p.undo=[]; p.ext=[];
+  Object.keys(cmds).forEach(k=>cmds[k].p===p&&delete cmds[k]); }
+function load(p){ unload(p);
+  run(()=>new Function('api',p.code)({world,log:out,onTick:f=>p.tick=f,command:(n,f,d)=>cmds[n]={f,p,d},spawnBlock:block,say:speakAs2,
+    extend:(name,factory)=>{ if(!CLS[name]) throw new Error('classe desconhecida: '+name+' (use: '+Object.keys(CLS).join(', ')+')'); p.ext.push({name,factory}); },
+    classe:name=>CLS[name]&&CLS[name][0](), menu:menuApi(p),fs:fsApi(p)}));
+  rebuild(); }
+function toggle(p,on){ p.on=on; if(on) load(p); else { unload(p); rebuild(); } persist(); }
+const persist=()=>store('univd_plugins',plugins.map(({name,code,on,at})=>({name,code,on,at})));
+function go(n){ universes[uni]=serializeWorld(); uni=n; cwd='/'; ps();
+  if(universes[n]) loadWorld(universes[n]); else { $('btn-clear').onclick(); world.imported=0; PRELOAD.list=[]; Object.assign(USC,{code:'',interval:60,on:true}); world.links=[]; } }
+const history=[];
+const all=()=>[...world.entities.values(),...world.objects.values(),...world.items.values()];
+const byId=id=>{ const o=all().find(o=>o.id===id||o.id==='obj_'+id); if(!o) out('ID não encontrado: '+id); return o; };
+const slide=(id,v)=>{ if(v===undefined||isNaN(v)) return out('informe um número'); const el=$(id); el.value=v; el.oninput({target:el}); out('ok: '+el.value); };
+const flip=(id,v)=>{ if(v!=='on'&&v!=='off') return out('use on ou off'); if(isOn(id)!==(v==='on')) $(id).click(); out('ok'); };
+const kinds={creature:[()=>creatureBlueprints,'entity',(p,b)=>new Entity(p,b),0.6],object:[()=>objectBlueprints,'object',(p,b)=>new WorldObject(p,b),1],item:[()=>itemBlueprints,'item',(p,b)=>new WorldItem(p,b),0.4]};
+const more={
+  pause(){ if(world.running) $('btn-pause').click(); out('pausado'); },
+  play(){ if(!world.running) $('btn-pause').click(); out('rodando'); },
+  step(n=1){ if(world.running) return out('pause antes'); n=Math.max(1,Math.min(5000,+n||1)); for(let i=0;i<n;i++) doTick(1/world.tickRate); out('tick '+world.tick); },
+  speed:v=>slide('range-speed',v),
+  gravity:v=>v==='on'||v==='off'?flip('sw-gravity',v):slide('range-gravity',v),
+  wind:v=>{ if(!isNaN(v)&&isOn('sw-wind')!==(+v!==0)) $('sw-wind').click(); slide('range-wind',v); },
+  hora:v=>{ if(!(v>=0&&v<24)) return out('use 0-23'); world.minutes=Math.floor(world.minutes/1440)*1440+v*60; updateHUD(); out(formatWorldDate()); },
+  data:()=>out(formatWorldDate()),
+  rain:v=>flip('sw-x-rain',v), snow:v=>flip('sw-x-snow',v),
+  meteor(){ if(!isOn('sw-x-meteor')) $('sw-x-meteor').click(); $('x-meteor').click(); out('meteoro!'); },
+  quake(){ if(!isOn('sw-x-quake')) $('sw-x-quake').click(); $('x-shake').click(); out('terremoto!'); },
+  raio(){ if(!isOn('sw-x-bolt')) $('sw-x-bolt').click(); $('x-strike').click(); out('raio!'); },
+  bps(){ for(const k in kinds) out(k+': '+(kinds[k][0]().map(b=>b.name).join(', ')||'nenhum')); },
+  spawn(type,...r){ const k=kinds[type]; if(!k) return out('uso: spawn creature/object/item [nome] [qtd]');
+    const qty=r.length&&/^\d+$/.test(r.at(-1))?Math.min(100,+r.pop()):1, name=clean(r.join(' '));
+    const bp=name?k[0]().find(b=>clean(b.name)===name):k[0]()[0];
+    if(!bp) return out('não há modelo salvo'+(name?' com esse nome':'')+' (veja bps)');
+    for(let i=0;i<qty;i++) queueSpawn(k[1],k[2]({x:camTarget.x+Math.random()*6-3,y:k[3],z:camTarget.z+Math.random()*6-3},bp));
+    flushSpawnQueue(); updateHUD(); out(qty+'x '+bp.name); },
+  list(type){ const m={creature:world.entities,object:world.objects,item:world.items}, src=m[type]?[...m[type].values()]:all();
+    out(src.slice(0,50).map(o=>o.id+'  '+o.name).join('\n')+(src.length>50?'\n… +'+(src.length-50):'')||'vazio'); },
+  info(id){ const o=byId(id); if(!o) return; const p=o.position; out([o.name+' ('+o.id+')','pos '+[p.x,p.y,p.z].map(n=>n.toFixed(1)).join(', '),
+    o.hp!=null?'hp '+Math.round(o.hp):'',o.energy!=null?'energia '+Math.round(o.energy):'','uod '+JSON.stringify(o.uod)].filter(Boolean).join('\n')); },
+  heal(id){ const l=id==='all'?[...world.entities.values()]:[byId(id)].filter(Boolean); l.forEach(o=>{ if(o.maxHp) o.hp=o.maxHp; if(o.energy!=null) o.energy=100; }); out(l.length+' curado(s)'); },
+  kill(id){ const l=id==='all'?[...world.entities.values()]:[byId(id)].filter(Boolean); l.forEach(o=>o.destroy()); emptyCheck(); updateHUD(); out(l.length+' removido(s)'); },
+  tp(id,x,z){ const o=byId(id); if(!o) return; if(isNaN(x)||isNaN(z)) return out('uso: tp ID x z'); o.position.x=+x; o.position.z=+z; clampBounds(o); o.syncMesh(); out('ok'); },
+  possess(id){ const o=byId(id); if(!o) return; if(!(o instanceof Entity)) return out('não é uma criatura'); if(possessed) stopPossess(); startPossess(o); },
+  exit(){ if(possessed) stopPossess(); out('ok'); },
+  clearworld(){ $('btn-clear').onclick(); out('universo limpo'); },
+  save(...n){ if(n.length) $('sv-name').value=n.join(' '); $('sv-save').onclick(); out('save: '+$('sv-name').value); },
+  load(...n){ const sv=readSaves()[n.join(' ')]; if(!sv) return out('save não encontrado'); loadWorld(JSON.parse(sv.data)); out('carregado'); },
+  saves(){ out(Object.keys(readSaves()).join('\n')||'nenhum'); },
+  logs(n=10){ out(worldLog.slice(-n).map(e=>'#'+e.tick+' '+e.message).join('\n')||'sem logs'); },
+  echo:(...t)=>out(t.join(' ')),
+  history:()=>out(history.join('\n')),
+  classes:()=>out(Object.keys(CLS).join(', '))
+};
+function exec(line){ const [c,...a]=line.trim().split(/\s+/);
+  if(!c) return;
+  if(c==='help') out([
+    'SIMULAÇÃO  pause | play | step [n] | speed 1-60',
+    'MUNDO      temp N | gravity on/off/0-20 | wind -10..10 | hora 0-23 | data',
+    '           rain/snow on/off | meteor | quake | raio',
+    'SERES      spawn creature/object/item [nome] [qtd] | bps | list [tipo]',
+    '           info ID | heal ID/all | kill ID/all | tp ID x z | possess ID | exit',
+    'UNIVERSOS  universo N | list_univ | create_univ [nome] | delete_univ N | nomear N nome | copyuniverse A B | rmuniverse N | stats | clearworld',
+    'ARQUIVOS   pwd | cd P | ls [-l] [P] | cat P | tree [P] | find TEXTO',
+    '           write P valor (ou echo valor > P) | mkdir P | rm P',
+    '           copy ORIG -> DEST | move ORIG -> DEST   (N:/caminho = universo N)',
+    '           pastas: /world /config /creatures /objects /items /materials',
+    '                   /particles /plugins /logs',
+    'SAVES      save nome | load nome | saves',
+    'PLUG-INS   plugin new NOME CÓDIGO | plugin file | plugin ls',
+    '           plugin on/off/rm/show NOME | classes',
+    'TERMINAL   say texto | echo texto | history | clear | prot | noprot',
+    'LOGS       logs view [n] | logs create texto | logs clear',
+    'PRELOAD    preload ls | new NOME CÓDIGO | file | show/rm/on/off NOME | order N1 N2...',
+    'UNIVERSO.JS uscript show | set CÓDIGO | file | interval N | on | off | clear',
+    'CONEXÕES   connect A B | disconnect A B | links | interact ID [n]',
+    ...Object.keys(cmds).map(k=>'(plug-in)  '+k+(cmds[k].d?' - '+cmds[k].d:''))].join('\n'));
+  else if(more[c]) run(()=>more[c](...a));
+  else if(c==='universo'&&/^\d+$/.test(a[0])) go(+a[0]);
+  else if(c==='ls') out('universos: '+[...new Set([uni,...Object.keys(universes).map(Number)])].join(' '));
+  else if(c==='stats') out(`criaturas ${world.entities.size} | objetos ${world.objects.size} | itens ${world.items.size} | blocos ${blocks.length}`);
+  else if(c==='temp'&&!isNaN(a[0])){ $('range-temp').value=a[0]; $('range-temp').oninput({target:$('range-temp')}); }
+  else if(c==='say') world.sound.events.push({x:camTarget.x,z:camTarget.z,intensity:1,tick:world.tick,type:'speech',text:a.join(' '),speakerName:'terminal'});
+  else if(c==='clear') $('t-out').textContent='';
+  else if(c==='plugin'){ const [op,name]=a, p=plugins.find(x=>x.name===name);
+    if(op==='ls') out(plugins.map(x=>x.name+(x.on?' (on)':' (off)')).join('\n')||'nenhum');
+    else if(op==='file'){ const f=document.createElement('input'); f.type='file'; f.accept='.js'; f.onchange=async()=>add(f.files[0].name.replace(/\.js$/,''),await f.files[0].text()); f.click(); }
+    else if(op==='new'){ const m=line.match(/^\s*plugin\s+new\s+(\S+)\s+([\s\S]+)$/); m?add(m[1],m[2]):out('uso: plugin new NOME CÓDIGO'); }
+    else if(!p) out('plug-in não encontrado');
+    else if(op==='on'||op==='off'){ toggle(p,op==='on'); out('ok'); }
+    else if(op==='rm'){ if(!canDel(p)) return out('protection user: plug-in anterior à importação'); toggle(p,false); plugins.splice(plugins.indexOf(p),1); persist(); out('removido'); }
+    else if(op==='show') out(p.code);
+    else out('uso: plugin on/off/rm/show NOME'); }
+  else if(cmds[c]) run(()=>out(cmds[c].f(...a)??'ok'));
+  else out('comando desconhecido'); }
+function add(name,code){ const old=plugins.find(x=>x.name===name); if(old&&!canDel(old)) return out('protection user: não pode substituir este plug-in'); if(old){ toggle(old,false); plugins.splice(plugins.indexOf(old),1); } const p={name,code,on:true,at:old?old.at||0:Date.now()}; plugins.push(p); load(p); persist(); out('plug-in '+name+' ativado'); }
+(store('univd_plugins')||[]).forEach(p=>{ plugins.push(p); if(p.on) load(p); });
+$('btn-term').onclick=()=>{ const t=$('term'); t.style.display=t.style.display==='none'?'flex':'none'; };
+$('t-in').onkeyup=e=>e.stopPropagation();
+$('t-in').onkeydown=e=>{ e.stopPropagation(); if(e.key==='ArrowUp'){ $('t-in').value=history.at(-1)||''; return; } if(e.key!=='Enter') return; const v=$('t-in').value; $('t-in').value=''; out($('t-ps').textContent+v); if(v.trim()) history.push(v); run(()=>exec(v)); };
+
+// ícones
+const P={universo:'M12 3a9 9 0 100 18 9 9 0 000-18M3 12h18M12 3c3 3 3 15 0 18-3-3-3-15 0-18',entidade:'M12 4a4 4 0 100 8 4 4 0 000-8M5 21c1-7 13-7 14 0',objeto:'M12 3l8 4v10l-8 4-8-4V7zM4 7l8 4 8-4M12 11v10',item:'M14 3h7v7L9 20l-5-5zM4 20l3-3',particula:'M12 3v5M12 16v5M3 12h5M16 12h5',salvar:'M5 3h11l3 3v15H5zM8 3v6h7',logs:'M5 6h14M5 12h14M5 18h9',
+  clima:'M7 15a4 4 0 010-8 5 5 0 0110 0 4 4 0 010 8zM8 18l-1 3M13 18l-1 3',desastre:'M12 3l10 18H2zM12 10v4M12 17v1',lei:'M12 4v16M5 7h14M5 7l-3 7h6zM19 7l-3 7h6z',tempo:'M12 3a9 9 0 100 18 9 9 0 000-18M12 7v5l4 2',ceu:'M12 8a4 4 0 100 8 4 4 0 000-8M12 2v3M12 19v3M2 12h3M19 12h3',opt:'M12 5a7 7 0 100 14 7 7 0 000-14'};
+const ic=k=>`<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px"><path d="${P[k]}"/></svg>`;
+const key=t=>/clima|chuva|neve|raio|vento|plantas|temperatura/i.test(t)?'clima':/desastre|meteor|terremoto/i.test(t)?'desastre':/lei|gravid|portais|quique|resist|força/i.test(t)?'lei':/hora|dia|simula|velocidade|estaç/i.test(t)?'tempo':/sky|sol|céu|grade|matriz/i.test(t)?'ceu':/spawn.*criatura/i.test(t)?'entidade':/objeto|mundo/i.test(t)?'objeto':/itens/i.test(t)?'item':/part/i.test(t)?'particula':'opt';
+document.querySelectorAll('.tab-btn').forEach(b=>H(b,ic(b.dataset.tab),'afterbegin'));
+document.querySelectorAll('#tab-universo :is(.panel-title,.toggle>span,.row>span:first-child,.field>label)').forEach(el=>H(el,ic(key(el.textContent)),'afterbegin'));
+
+// ===== sistema de arquivos do universo =====
+const CL=o=>JSON.parse(JSON.stringify(o)), san=s=>String(s).replace(/\s+/g,'_');
+let cwd='/', role='admin'; const ps=()=>$('t-ps').textContent=uni+':'+cwd+'~'+(role==='admin'?'#':'$')+'\u00a0';
+const roots=new Map(), cache=new Map(), dirty=new Set(), mark=u=>{ if(u!==undefined) dirty.add(u); };
+function split(s){ const o=[]; String(s).split('/').forEach(x=>{ if(!x||x==='.') return; if(x==='..') o.pop(); else o.push(x); }); return o; }
+function nav(n,ps,mk){ for(const s of ps){ if(!n||n.t!=='d') return null; if(!n.c[s]){ if(!mk) return null; n.c[s]={t:'d',c:{}}; } n=n.c[s]; } return n; }
+function fsApi(p){ const P=f=>p.fsops.push(f); return {
+  file(path,read,write){ P(r=>{ const ps=split(path), n=ps.pop(), d=nav(r,ps,1); d.c[n]={t:'f',get v(){ return String(read()); },set(v){ if(!write) throw new Error('somente leitura'); write(v); }}; }); },
+  dir(path){ P(r=>nav(r,split(path),1)); },
+  hide(path){ P(r=>{ const ps=split(path), n=ps.pop(), d=nav(r,ps); if(d&&d.c) delete d.c[n]; }); },
+  type(ext,folder,h){ P(r=>{ const c={}; (h.list()||[]).forEach(x=>c[san(x.name)+'.'+ext]=folderOf(x.props||{},'plug:'+ext)); r.c[folder]={t:'d',acc:'plug:'+ext,c,add(n,data){ h.add(n.replace(new RegExp('\\.'+ext+'$'),''),CL(data)); },mk(n){ h.add(n,{}); }}; }); } }; }
+function pn(o,k,u){ return {t:'f',key:k,get v(){ const x=o[k]; return x!==null&&typeof x==='object'?JSON.stringify(x):String(x); },
+  set(v){ const old=o[k]; let n=v; if(typeof old!=='string') try{ n=JSON.parse(v); }catch(e){} o[k]=n; mark(u); }, rm(){ delete o[k]; mark(u); } }; }
+function folderOf(o,kind,u,hide=[]){ const c={}; const f={t:'d',kind,data:o,c,mkf(n,v){ try{ v=JSON.parse(v); }catch(e){} o[n]=v; c[n]=pn(o,n,u); mark(u); }};
+  Object.keys(o).filter(k=>!hide.includes(k)).forEach(k=>c[k]=pn(o,k,u)); return f; }
+function build(d,u){ const root={t:'d',c:{}};
+  const bpDir=(key,kind,ext,filt,tag)=>{ const list=d.bps[key], c={};
+    list.filter(filt).forEach(b=>{ let n=san(b.name)+'.'+ext; if(c[n]) n=san(b.name)+'~'+b.id+'.'+ext; const f=folderOf(b,kind,u); f.rm=()=>{ list.splice(list.indexOf(b),1); mark(u); }; c[n]=f; });
+    return {t:'d',acc:kind,c,add(n,data){ const b=CL(data); b.name=n.replace(new RegExp('\\.'+ext+'$'),'').replace(/_/g,' '); b.id='bp_x_'+Date.now()+Math.floor(Math.random()*1e4); if(tag) Object.assign(b,tag); list.push(b); mark(u); }, mk(n){ this.add(n,list[0]||{}); }}; };
+  const inst=(key,kind,ext,bpKey)=>{ const list=d[key], c={};
+    list.forEach(r=>{ const bp=d.bps[bpKey].find(b=>b.id===r.bpId), f=folderOf(r,kind,u,['brain','training']); f.bp=bp; f.rm=()=>{ list.splice(list.indexOf(r),1); mark(u); }; c[san(bp?bp.name:'?')+'_'+r.id+'.'+ext]=f; });
+    return {t:'d',acc:kind,c,add(n,data,src){ const r=CL(data); r.id='obj_'+(d.nextId++); if(src&&src.bp&&!d.bps[bpKey].some(b=>b.id===r.bpId)) d.bps[bpKey].push(CL(src.bp)); list.push(r); mark(u); }}; };
+  const any=()=>1, cf={size:pn(d,'worldSize',u),gridcolor:pn(d,'gridColor',u),temperature:pn(d,'temperature',u)};
+  Object.keys(d.physics||{}).forEach(k=>cf['physics.'+k]=pn(d.physics,k,u));
+  root.c.world={t:'d',c:{tick:pn(d,'tick',u),minutes:pn(d,'minutes',u),nextId:pn(d,'nextId',u),entities:inst('entities','entity','entity','creatures'),objects:inst('objects','wobject','object','objects'),items:inst('items','witem','item','items')}};
+  root.c.config={t:'d',c:cf}; root.c.preload=preloadDir(d,u); Object.assign(root.c,uscriptFiles(d,u));
+  root.c.creatures=bpDir('creatures','creature','creature',any); root.c.objects=bpDir('objects','object','object',any);
+  root.c.items=bpDir('items','item','item',b=>!b.material,{material:false}); root.c.materials=bpDir('items','material','material',b=>b.material,{material:true});
+  root.c.particles=bpDir('particles','particle','particle',any);
+  const pd={t:'d',acc:'plugin',c:{},add(n,data){ add(n.replace(/\.plugin$/,''),data.code); drawPl(); }};
+  plugins.forEach(p=>pd.c[san(p.name)+'.plugin']={t:'d',kind:'plugin',data:{code:p.code,on:p.on},rm(){ toggle(p,false); plugins.splice(plugins.indexOf(p),1); persist(); drawPl(); },
+    c:{'code.js':{t:'f',get v(){ return p.code; },set(v){ add(p.name,v); drawPl(); }},enabled:{t:'f',get v(){ return p.on?'on':'off'; },set(v){ toggle(p,v.trim()==='on'); drawPl(); }}}});
+  root.c.plugins=pd;
+  const lc={}, ro=()=>{ throw new Error('somente leitura'); }; worldLog.forEach(e=>(lc[e.category]??=[]).push('#'+e.tick+' '+e.message));
+  const lg={t:'d',c:{'all.log':{t:'f',get v(){ return worldLog.map(e=>'#'+e.tick+' ['+e.category+'] '+e.message).join('\n'); },set:ro,rm(){ worldLog.length=0; }},'terminal.log':{t:'f',get v(){ return termLog.join('\n'); },set:ro,rm(){ termLog.length=0; }}}};
+  Object.keys(lc).forEach(k=>lg.c[k+'.log']={t:'f',v:lc[k].join('\n'),set:ro});
+  root.c.logs=lg; return root; }
+const D=u=>{ if(!cache.has(u)){ if(u!==uni&&!universes[u]){ const b=uni; go(u); go(b); } cache.set(u,u===uni?serializeWorld():universes[u]); } return cache.get(u); };
+function RT(u){ if(!roots.has(u)){ const r=build(D(u),u); if(u===uni) plugins.forEach(p=>p.on&&(p.fsops||[]).forEach(op=>run(()=>op(r)))); roots.set(u,r); } return roots.get(u); }
+function res(s){ s=String(s); const m=s.match(/^(\d+):(.*)$/), u=m?+m[1]:uni, parts=m?split(m[2]):split((s[0]==='/'?'':cwd+'/')+s);
+  const root=RT(u); let n=root, par=null; for(const x of parts){ par=n; n=n&&n.t==='d'?n.c[x]:undefined; } return {u,parts,node:n,parent:par,name:parts.at(-1)}; }
+function commit(){ dirty.forEach(u=>{ if(u===uni) loadWorld(cache.get(u)); else universes[u]=cache.get(u); }); }
+function cp(a,mv){ a=a.filter(x=>x!=='->'); if(a.length!==2) return out('uso: '+(mv?'move':'copy')+' ORIGEM -> DESTINO'); const s=res(a[0]), t=res(a[1]); if(!s.node) return out('origem não encontrada');
+  if(s.node.t==='f'){ const f=t.node; if(f&&f.t==='d'&&f.mkf) f.mkf(s.name,s.node.v); else if(f&&f.t==='f') f.set(s.node.v); else if(!f&&t.parent&&t.parent.mkf) t.parent.mkf(t.name,s.node.v); else return out('destino inválido'); }
+  else { const k=s.node.kind; let dir,name; if(t.node&&t.node.t==='d'&&t.node.acc===k){ dir=t.node; name=s.name; } else if(!t.node&&t.parent&&t.parent.acc===k){ dir=t.parent; name=t.name; } else return out('o destino não aceita '+(k||'pastas comuns')+' (ex.: copy /creatures/X.creature -> 2:/creatures)'); dir.add(name,s.node.data,s.node); }
+  if(mv){ if(!s.node.rm) return out('copiado, mas a origem não pode ser removida'); s.node.rm(); } out(mv?'movido':'copiado'); }
+const FALIAS={cp:'copy',mv:'move',set:'write'};
+const FS={
+  pwd(){ out(uni+':'+cwd); },
+  cd(p='/'){ const r=res(p); if(!r.node||r.node.t!=='d') return out('pasta não encontrada'); if(r.u!==uni) go(r.u); cwd='/'+r.parts.join('/'); ps(); },
+  ls(...a){ const l=a.includes('-l'), r=res(a.find(x=>x!=='-l')||'.'); if(!r.node) return out('não encontrado'); if(r.node.t==='f') return out(r.node.v);
+    out(Object.entries(r.node.c).map(([k,n])=>n.t==='d'?k+'/':l?k+' = '+String(n.v).slice(0,40):k).join(l?'\n':'  ')||'(vazio)'); },
+  cat(p){ const r=res(p||''); if(!r.node) return out('não encontrado'); out(r.node.t==='f'?r.node.v:Object.entries(r.node.c).map(([k,n])=>n.t==='d'?k+'/':k+' = '+String(n.v).slice(0,60)).join('\n')); },
+  write(p,...v){ const r=res(p||''), val=v.join(' '); if(r.node&&r.node.t==='f') r.node.set(val); else if(!r.node&&r.parent&&r.parent.mkf) r.parent.mkf(r.name,val); else return out('não dá para escrever aqui'); out('ok'); },
+  mkdir(p){ const r=res(p||''); if(r.node) return out('já existe'); if(r.parent&&r.parent.mk) r.parent.mk(r.name); else return out('aqui não dá para criar pastas'); out('ok'); },
+  rm(...a){ const r=res(a.find(x=>x[0]!=='-')||''); if(!r.node||!r.node.rm) return out('não pode remover'); r.node.rm(); out('removido'); },
+  copy(...a){ cp(a,false); }, move(...a){ cp(a,true); },
+  tree(p='.'){ const r=res(p); if(!r.node) return out('não encontrado'); const L=[], w=(n,pre,dep)=>{ if(n.t!=='d'||dep>2) return; Object.entries(n.c).slice(0,40).forEach(([k,c])=>{ L.push(pre+k+(c.t==='d'?'/':'')); w(c,pre+'  ',dep+1); }); }; w(r.node,'',0); out(L.join('\n')||'(vazio)'); },
+  find(t=''){ const L=[], w=(n,pre)=>{ if(n.t!=='d') return; Object.entries(n.c).forEach(([k,c])=>{ if(k.toLowerCase().includes(t.toLowerCase())) L.push(pre+'/'+k); w(c,pre+'/'+k); }); }; w(RT(uni),''); out(L.slice(0,60).join('\n')||'nada'); },
+  list_univ(){ out([...new Set([uni,...Object.keys(universes).map(Number)])].sort((a,b)=>a-b).map(n=>{ const d=D(n); return n+(n===uni?' *':'  ')+' '+(UN[n]||'Universo '+n)+'  ('+d.entities.length+' criaturas, '+d.objects.length+' objetos, '+d.items.length+' itens)'; }).join('\n')+'\n* = atual'); },
+  nomear(n,...nome){ if(isNaN(n)||!nome.length) return out('uso: nomear N nome'); UN[+n]=nome.join(' '); store('univd_unames',UN); out('universo '+n+': '+UN[+n]); },
+  copyuniverse(a,b){ if(isNaN(a)||isNaN(b)||a===b) return out('uso: copyuniverse A B'); universes[+b]=CL(D(+a)); cache.set(+b,universes[+b]); dirty.add(+b); out('universo '+a+' copiado para '+b); },
+  rmuniverse(n){ if(+n===uni) return out('troque de universo antes'); if(!universes[n]) return out('não existe'); delete universes[n]; delete UN[n]; store('univd_unames',UN); out('universo '+n+' removido'); }
+};
+const UN=store('univd_unames')||{};
+const exec0=exec;
+exec=function(line){ const m=line.match(/^\s*echo\s+([\s\S]+?)\s+>\s*(\S+)\s*$/); if(m) line='write '+m[2]+' '+m[1];
+  const a=line.trim().split(/\s+/), c=FALIAS[a[0]]||a[0]; if(!Object.hasOwn(FS,c)) return exec0(line);
+  try{ FS[c](...a.slice(1)); commit(); } finally{ roots.clear(); cache.clear(); dirty.clear(); } };
+
+// menu de plug-ins
+H($('tabs'),'<button class="tab-btn" data-tab="plugins">'+ic('opt')+'PLUG-INS</button>'); H($('admin-menu'),'<div class="tab-panel" id="tab-plugins"></div>');
+const tbp=document.querySelector('.tab-btn[data-tab="plugins"]');
+tbp.onclick=()=>{ document.querySelectorAll('.tab-btn,.tab-panel').forEach(x=>x.classList.remove('active')); tbp.classList.add('active'); $('tab-plugins').classList.add('active'); logsTabActive=false; drawPl(); };
+function drawPl(){ const P=$('tab-plugins'); if(!P) return; const keep=P.querySelector('#pl-name')?[$('pl-name').value,$('pl-code').value]:['',''];
+  P.innerHTML='<div class="panel-section"><div class="panel-title">PLUG-INS INSTALADOS ('+plugins.length+')</div><div id="pl-list"></div></div>'+
+   '<div class="panel-section"><div class="panel-title">NOVO / EDITAR PLUG-IN</div><input id="pl-name" placeholder="nome" style="width:100%"><textarea id="pl-code" placeholder="código JS (api.command, api.fs, api.menu...)" style="width:100%;height:110px;font:11px monospace"></textarea><button class="act" id="pl-add">salvar e ativar</button> <button class="act" id="pl-file">importar .js</button></div>';
+  $('pl-name').value=keep[0]; $('pl-code').value=keep[1];
+  const L=$('pl-list'); if(!plugins.length) L.innerHTML='<div class="sub-note">nenhum plug-in ainda</div>';
+  plugins.forEach(p=>{ const d=document.createElement('div'); d.className='toggle'; const s=document.createElement('span'); s.textContent=p.name; const sw=document.createElement('div'); sw.className='switch'+(p.on?' on':''); sw.onclick=()=>{ toggle(p,!p.on); drawPl(); };
+    const e=document.createElement('button'); e.className='mini'; e.textContent='editar'; e.onclick=()=>{ $('pl-name').value=p.name; $('pl-code').value=p.code; };
+    const x=document.createElement('button'); x.className='mini danger'; x.textContent='✕'; x.onclick=()=>{ if(!canDel(p)) return alert('protection user: plug-in anterior à importação'); toggle(p,false); plugins.splice(plugins.indexOf(p),1); persist(); drawPl(); };
+    d.append(s,e,x,sw); L.appendChild(d); });
+  $('pl-add').onclick=()=>{ const n=$('pl-name').value.trim().replace(/\s+/g,'_'), c=$('pl-code').value; if(!n||!c.trim()) return; add(n,c); $('pl-name').value=$('pl-code').value=''; drawPl(); };
+  $('pl-file').onclick=()=>{ const f=document.createElement('input'); f.type='file'; f.accept='.js'; f.onchange=async()=>{ add(f.files[0].name.replace(/\.js$/,''),await f.files[0].text()); drawPl(); }; f.click(); }; }
+
+// documentação
+H($('docs-box'),`<h3>REFERÊNCIA DE TIPOS</h3><pre style="white-space:pre-wrap;font-size:10px">Vec3 = {x:number, y:number, z:number}
+Ref = {id:string, name:string, class:string, brainType:string|null, position:Vec3, hp:number|null, temperature:number|null, uod:object|null, sex:string|null, age:number|null, isChild:boolean}
+
+arguments.get(key?: string): any
+  onUse: "who": Ref (quem usou) | "target": Vec3|null (mira, relativa a quem usou) | "target_obj": Ref|null (criatura, objeto, item, material ou partícula mirado)
+
+self: id:string, name:string, position:Vec3 (cópia), uod:object, state:object
+  heal(n:number):void, damage(n:number):void, shoot(opts?:object):void (só em itens)
+  move(dx?:number,dy?:number,dz?:number):void, teleport(x:number,y:number,z:number):void (fora de itens)
+  model.setColor(hex:string):void, model.scale(s:number):void (sem efeito em itens)
+  playSound():void, log(msg:string):void, remember(type:string,data:any):void, destroy():void (fora de itens)
+  hp, energy, temperature: number; sex:string; age:number; isChild:boolean; inventory:string[] (fora de itens)
+  components.get(type:string): object|null, components.list(): string[]
+
+systems (null se não conectado): world_entity/world_objects:{count:number}, world_tick:{tick:number,running:boolean}, world_temperature:{self:number,global:number}, world_sound:{events:number}, physics:{affected:boolean,static:boolean,gravityScale:number}, render_3dworld:{}
+
+PLUG-INS
+Um plug-in tem: nome, code (JavaScript que recebe "api"), on (ligado) e a data de instalação. No terminal aparece em /plugins/NOME.plugin/ com code.js e enabled.
+O code roda ao ativar; ao desligar, comandos, menus, arquivos e classes dele são desfeitos.
+
+API
+api.world                  o mundo atual
+api.log(texto)             escreve no terminal
+api.onTick(world => {})    roda a cada tick
+api.command(nome, (...args) => retorno, descrição)  cria comando no terminal; comandos nativos têm prioridade
+api.spawnBlock(Vector3, cor)
+api.say(criatura, texto)
+api.extend / api.classe / api.menu / api.fs  (abaixo)
+
+Exemplo:
+api.command("ola", nome => "olá " + (nome || "mundo"), "cumprimenta");
+
+NOVIDADES DE SCRIPT
+self.vis                     dados visíveis (qualquer criatura próxima lê; uod continua oculto)
+self.nearby(raio)            [{id,name,distance,vis}] de quem tem dados visíveis por perto
+self.connections             list() send(id,dados) read() peek() connect(id) disconnect(id)
+componente radio_tx          send(bytes) read()   props: distância, canal, dados padrão (hex)
+componente radio_rx          read() => bytes|null, setChannel(n); evento onReceive (só se o raio do gerador alcança)
+interações                   até 8 por objeto (a 1ª é onInteract); criaturas usam todas
+PRELOAD (/preload)           JS colocado antes de cada script (exceto universo.js); por padrão vazio
+UNIVERSO.JS                  /universo.js + /universo.interval (ticks); api: world, log, entities(), objects(), items(), get(id), connect, disconnect, links()
+.GLB                         criatura: animações waiting/walking · objeto/item: existing
+
+EXTENSÃO DE CLASSE
+api.extend(nome, Base => class extends Base {...})
+Nomes: SimObject, Entity, WorldObject, WorldItem, Projectile, BrainNeural, BrainLLM, BrainDecisionTree, Will, HormoneSystem
+Métodos valem também para o que já existe; constructor só para novos.
+api.classe(nome) devolve a classe atual.
+
+EXTENSÃO DE MENU (api.menu)
+addTab(id, rótulo)  addSection(aba, título)
+addButton(alvo, rótulo, fn)  addToggle(alvo, rótulo, fn, ligado)
+addSlider(alvo, rótulo, min, max, valor, fn)
+addContext(rótulo, ref => {})
+edit(alvo, {label, onClick(e, original), hidden})  remove(alvo)
+alvo = elemento, id da aba, seletor CSS ou o texto do menu
+
+ARQUIVOS (api.fs) - alteram o que o terminal mostra no universo atual
+file(caminho, ler(), escrever(v))  arquivo virtual (escrever é opcional)
+dir(caminho)  pasta virtual    hide(caminho)  esconde arquivo/pasta
+type(ext, pasta, {list:()=>[{name,props}], add:(nome,props)=>{}})
+  cria uma pasta de tipo novo (ex.: .spell em /spells)</pre>`);
+// menus abaixo do topo, mesmo quando ele quebra em várias linhas
+new ResizeObserver(()=>{ const h=$('hud').offsetHeight; $('admin-menu').style.top=h+'px'; $('orient').style.top=(h+6)+'px'; }).observe($('hud'));
+$('possess-exit').onclick=()=>stopPossess();
+const clr=$('btn-clear').onclick; $('btn-clear').onclick=()=>{ blocks.splice(0).forEach(m=>scene.remove(m)); clr(); };
+const ser=serializeWorld; serializeWorld=()=>{ const d=ser(); d.more={imported:world.imported||0,preload:PRELOAD.list,us:{code:USC.code,interval:USC.interval,on:USC.on},links:world.links||[],vis:Object.fromEntries([...world.entities.values(),...world.objects.values()].map(o=>[o.id,visOf(o)]).filter(([,v])=>Object.keys(v).length)),blocks:blocks.map(m=>[m.position.toArray(),m.material.color.getHex(),m.userData.b]),recipes,ev:[...world.entities.values()].map(e=>[e.id,e.gsize||1,e.extraSlots||0])}; return d; };
+const lod=loadWorld; loadWorld=d=>{ lod(d); world.imported=d.more?.imported||0; PRELOAD.list=d.more?.preload||[]; Object.assign(USC,{code:'',interval:60,on:true},d.more?.us||{}); world.links=d.more?.links||[]; Object.entries(d.more?.vis||{}).forEach(([id,v])=>{ const o=findObj(id); if(o) o.vis=v; }); blocks.splice(0).forEach(m=>scene.remove(m));
+  if(d.more){ d.more.blocks.forEach(([p,c,b])=>block(new THREE.Vector3(...p),c,b)); recipes=d.more.recipes; list(); d.more.ev.forEach(([id,g,x])=>{ const e=world.entities.get(id); if(e){ e.gsize=g; e.extraSlots=x; e.mesh.scale.multiplyScalar(g); } }); }
+  world.entities.forEach(e=>e.bp.spectator&&legs(e)); };
+const EX=new Map([...creatureBlueprints,...objectBlueprints,...itemBlueprints,...particleBlueprints].map(b=>[b.id,Object.keys(b.uod||{})]));
+const prot=()=>role==='prot', deny=t=>{ out('protection user: '+(t||'sem permissão')); return true; };
+function canDel(p){ return !prot()||!world.imported||(p.at||0)>world.imported; }
+const usedMat=b=>b&&b.material&&recipes.some(r=>r.a===b.name||r.b===b.name);
+document.addEventListener('click',e=>{ if(prot()&&e.target.closest('#sw-wind,#sw-x-point,#sw-x-rain,#sw-x-time,#log-clear')){ e.stopImmediatePropagation(); e.preventDefault(); deny('controle bloqueado'); } },true);
+const rmBp=window.removeBlueprint; window.removeBlueprint=(k,id)=>{ const b=itemBlueprints.find(x=>x.id===id); if(prot()&&(EX.has(id)||usedMat(b))) return alert('protection user: modelo protegido'); rmBp(k,id); };
+const rmU=window.removeUOD; window.removeUOD=k=>{ if(prot()&&k in (selectedEntity?.bp?.uod||{})) return alert('protection user: chave padrão'); rmU(k); };
+function blocked(path,isRm,val){ if(!prot()) return false; const r=res(path||''), p=r.parts, top=p[0], key=p.at(-1);
+  if(top==='logs') return deny('logs são somente leitura');
+  if(top==='config'&&/wind|rain/.test(key)) return deny('controle bloqueado');
+  if(top==='plugins'){ const pl=plugins.find(x=>san(x.name)+'.plugin'===p[1]); return !!pl&&(isRm||key==='code.js')&&!canDel(pl)&&deny('plug-in anterior à importação'); }
+  const i=top==='world'?3:2; let f=RT(r.u); for(const x of p.slice(0,i)) f=f?.c?.[x]; if(!f?.data) return false;
+  const bp=f.bp||f.data;
+  if(isRm&&(EX.has(f.data.id)||usedMat(bp))) return deny('item de exemplo ou material de craft');
+  if(!isRm&&['id','material','name'].includes(key)&&(EX.has(f.data.id)||usedMat(bp))) return deny('campo protegido');
+  if(key==='uod'&&p.length>i){ const keys=EX.get(f.data.id)||Object.keys(bp.uod||{}); let v={}; try{ v=JSON.parse(val)||{}; }catch(e){}
+    if(keys.length&&(isRm||!keys.every(k=>k in v))) return deny('chaves padrão do uod'); }
+  return false; }
+const rm0=FS.rm, wr0=FS.write, mv0=FS.move, cp0=FS.copy;
+FS.rm=(...a)=>{ if(!blocked(a.find(x=>x[0]!=='-'),true)) rm0(...a); };
+FS.write=(p,...v)=>{ if(!blocked(p,false,v.join(' '))) wr0(p,...v); };
+const dest=a=>{ const [o,d]=a.filter(x=>x!=='->'); return !d||!blocked(d,false,res(o).node?.v); };
+FS.copy=(...a)=>{ if(dest(a)) cp0(...a); };
+FS.move=(...a)=>{ if(!blocked(a[0],true)&&dest(a)) mv0(...a); };
+const SMAP=store('univd_smap')||{}, seen={};
+const putSaves=sv=>{ try{ localStorage.setItem(SAVE_KEY,JSON.stringify(sv)); renderSaves(); return true; }catch(e){ out('erro: não foi possível gravar'); return false; } };
+function sync(){ const sv=readSaves();
+  for(const nm in SMAP) if(!Object.hasOwn(sv,nm)){ const n=SMAP[nm]; delete SMAP[nm]; delete seen[nm]; if(n!==uni){ delete universes[n]; delete UN[n]; } }
+  for(const nm in sv){ let n=SMAP[nm];
+    if(n===undefined){ n=1; while(universes[n]||n===uni||Object.values(SMAP).includes(n)) n++; SMAP[nm]=n; UN[n]=nm; }
+    if(seen[nm]!==sv[nm].data){ seen[nm]=sv[nm].data; if(n!==uni) universes[n]=JSON.parse(sv[nm].data); } }
+  store('univd_smap',SMAP); store('univd_unames',UN); }
+const commit0=commit; commit=()=>{ const ed=[...dirty]; commit0(); const sv=readSaves(); let ch=false;
+  for(const nm in SMAP){ const u=SMAP[nm]; if(u!==uni&&ed.includes(u)&&sv[nm]){ sv[nm].data=seen[nm]=JSON.stringify(universes[u]); ch=true; } }
+  if(ch) putSaves(sv); };
+Object.assign(more,{
+  prot(){ role='prot'; ps(); out('usuário: protection user'); },
+  noprot(){ role='admin'; ps(); out('usuário: admin'); },
+  create_univ(...n){ const sv=readSaves(); let i=1, nm=n.join(' '); if(!nm) while(Object.hasOwn(sv,nm='universo_'+i)) i++;
+    if(Object.hasOwn(sv,nm)) return out('já existe um save com esse nome');
+    const d=CL(serializeWorld()); d.entities=[]; d.objects=[]; d.items=[]; if(d.more){ d.more.blocks=[]; d.more.ev=[]; d.more.imported=0; }
+    sv[nm]={date:formatWorldDate(),data:JSON.stringify(d)}; if(putSaves(sv)){ sync(); out('universo '+SMAP[nm]+' criado: '+nm); } },
+  delete_univ(...a){ const q=a.join(' '), n=/^\d+$/.test(q)?+q:SMAP[q]; if(n===undefined) return out('uso: delete_univ N ou nome');
+    if(n===uni) return out('troque de universo antes'); const nm=Object.keys(SMAP).find(k=>SMAP[k]===n); if(!nm&&!universes[n]) return out('não existe');
+    if(nm){ const sv=readSaves(); delete sv[nm]; if(!putSaves(sv)) return; delete SMAP[nm]; }
+    delete universes[n]; delete UN[n]; sync(); out('universo '+n+' removido'); },
+  logs(op='view',...t){ if(op==='view') return out(worldLog.slice(-(+t[0]||20)).map(e=>'#'+e.tick+' '+e.message).join('\n')||'sem logs');
+    if(op!=='create'&&op!=='clear') return out('uso: logs view [n] | create texto | clear');
+    if(prot()) return deny('só pode visualizar os logs');
+    if(op==='clear'){ worldLog.length=0; refreshLogPanel(); return out('logs limpos'); }
+    if(!t.length) return out('uso: logs create texto'); logEvent('event',t.join(' ')); out('log criado'); }
+});
+const kill0=more.kill; more.kill=id=>{ const hit=o=>o&&usedMat(o.bp); if(prot()&&(id==='all'?false:hit(all().find(o=>o.id===id||o.id==='obj_'+id)))) return deny('material usado em craft'); kill0(id); };
+const ex1=exec; exec=line=>{ sync(); const c=line.trim().split(/\s+/)[0]; if(prot()&&(c==='wind'||c==='rain')) return deny('controle bloqueado'); ex1(line); };
+sync();
+// ===== janelas, preload, universo.js, conexões, glb =====
+{ const lk=document.createElement('style'); lk.textContent=''; document.head.appendChild(lk);
+  const drag=(h,b)=>{ h.addEventListener('pointerdown',e=>{ if(e.target.closest('b,.close')) return; const r=b.getBoundingClientRect(), ox=e.clientX-r.left, oy=e.clientY-r.top; h.setPointerCapture(e.pointerId);
+    const mv=ev=>{ Object.assign(b.style,{left:Math.min(innerWidth-60,Math.max(0,ev.clientX-ox))+'px',top:Math.min(innerHeight-30,Math.max(0,ev.clientY-oy))+'px',right:'auto',bottom:'auto'}); }, up=()=>{ h.removeEventListener('pointermove',mv); h.removeEventListener('pointerup',up); h.removeEventListener('pointercancel',up); };
+    h.addEventListener('pointermove',mv); h.addEventListener('pointerup',up); h.addEventListener('pointercancel',up); }); };
+  const head=(b,t,close)=>{ const h=document.createElement('div'); h.className='fwin-h'; h.innerHTML='<span>'+t+'</span><b>✕</b>'; h.querySelector('b').onclick=close; b.prepend(h); drag(h,b); };
+  const term=$('term'); term.classList.add('fwin'); Object.assign(term.style,{inset:'auto',left:'16px',top:'70px',width:'min(640px,92vw)',height:'340px',padding:'0',background:'#1738c4',color:'#fff',font:"10px/1.7 'Press Start 2P',monospace",borderRadius:'14px'});
+  $('t-scroll').style.padding='8px'; head(term,'TERMINAL',()=>term.style.display='none');
+  drag($('trainer-box').querySelector('h3'),$('trainer-box'));
+  drag($('insp-name'),$('inspector'));
+}
+function preloadDir(d,u){ d.more??={}; const L=d.more.preload??=[], c={};
+  L.forEach(p=>c[san(p.name)+'.js']={t:'f',get v(){ return p.code; },set(v){ p.code=v; mark(u); },rm(){ L.splice(L.indexOf(p),1); mark(u); }});
+  return {t:'d',c,mkf(n,v){ L.push({name:n.replace(/\.js$/,''),code:v,on:true}); mark(u); }}; }
+function uscriptFiles(d,u){ d.more??={}; const us=d.more.us??={code:'',interval:60,on:true};
+  return {'universo.js':{t:'f',get v(){ return us.code; },set(v){ us.code=v; mark(u); }},'universo.interval':{t:'f',get v(){ return String(us.interval); },set(v){ us.interval=Math.max(1,+v||60); mark(u); }}}; }
+function runUniverse(){ try{ if(USC._c!==USC.code){ USC._f=new Function('api',USC.code); USC._c=USC.code; }
+  USC._f({world,tick:world.tick,log:t=>logEvent('universo',String(t)),entities:()=>[...world.entities.values()],objects:()=>[...world.objects.values()],items:()=>[...world.items.values()],get:findObj,connect:linkAdd,disconnect:linkDel,links:()=>world.links||[]});
+  }catch(e){ logEvent('error','universo.js: '+e.message); } }
+const pick=async fn=>{ const i=document.createElement('input'); i.type='file'; i.accept='.js'; i.onchange=async()=>fn(i.files[0].name.replace(/\.js$/,''),await i.files[0].text()); i.click(); };
+Object.assign(more,{
+  preload(op='ls',n,...r){ const L=PRELOAD.list, p=L.find(x=>x.name===n), code=r.join(' ');
+    if(op==='ls') return out(L.map((x,i)=>(i+1)+'. '+x.name+(x.on?' (on)':' (off)')).join('\n')||'nenhum');
+    if(op==='file') return pick((nm,c)=>{ L.push({name:nm,code:c,on:true}); out('preload '+nm+' criado'); });
+    if(op==='new'){ if(!n||!code) return out('uso: preload new NOME CÓDIGO'); if(p) return out('já existe'); L.push({name:n,code,on:true}); return out('criado'); }
+    if(op==='order'){ const names=[n,...r].filter(Boolean), A=names.map(x=>L.find(y=>y.name===x)).filter(Boolean); L.splice(0,L.length,...A,...L.filter(x=>!A.includes(x))); return out(L.map(x=>x.name).join(' > ')); }
+    if(!p) return out('preload não encontrado');
+    if(op==='rm'){ L.splice(L.indexOf(p),1); out('removido'); } else if(op==='on'||op==='off'){ p.on=op==='on'; out('ok'); } else if(op==='show') out(p.code); else out('uso: preload ls|new|file|show|rm|on|off|order'); },
+  uscript(op='show',...r){ const t=r.join(' ');
+    if(op==='show') return out('['+(USC.on?'on':'off')+', a cada '+USC.interval+' ticks]\n'+(USC.code||'(vazio)'));
+    if(op==='set'){ if(!t) return out('uso: uscript set CÓDIGO'); USC.code=t; return out('ok'); }
+    if(op==='file') return pick((nm,c)=>{ USC.code=c; out('universo.js carregado'); });
+    if(op==='interval'){ USC.interval=Math.max(1,+t||60); return out('intervalo: '+USC.interval+' ticks'); }
+    if(op==='on'||op==='off'){ USC.on=op==='on'; return out('ok'); }
+    if(op==='clear'){ USC.code=''; return out('limpo'); } out('uso: uscript show|set|file|interval|on|off|clear'); },
+  connect(a,b){ if(!findObj(a)||!findObj(b)) return out('ID não encontrado'); linkAdd(a,b); out('conectados: '+a+' <-> '+b); },
+  disconnect(a,b){ linkDel(a,b); out('desconectados'); },
+  links(){ out((world.links||[]).map(l=>l.join(' <-> ')).join('\n')||'nenhuma conexão'); },
+  interact(id,n){ const o=byId(id); if(!o||!o.handleInteract) return out('não é um objeto'); o.handleInteract(possessed||null,n===undefined?undefined:+n); out('ok'); }
+});
+const bsw=buildSelfWrapper; buildSelfWrapper=obj=>{ const s=bsw(obj), g=s.components.get;
+  s.components.get=t=>{ const r=g(t), c=(obj.components||[]).find(x=>x.type===t); if(!r) return r;
+    if(t==='radio_tx'){ r.send=b=>{ c.data=[...b].map(v=>(+v)&255); }; r.read=()=>[...(c.data||[])]; }
+    if(t==='radio_rx'){ r.read=()=>radioRead(obj,c); r.setChannel=n=>{ c.config.channel=+n; }; }
+    return r; };
+  s.vis=visOf(obj);
+  s.nearby=(r=10)=>[...world.entities.values(),...world.objects.values()].filter(o=>o!==obj&&Math.hypot(o.position.x-obj.position.x,o.position.z-obj.position.z)<=r&&Object.keys(visOf(o)).length).map(o=>({id:o.id,name:o.name,distance:+Math.hypot(o.position.x-obj.position.x,o.position.z-obj.position.z).toFixed(2),vis:{...visOf(o)}}));
+  const ls=()=>(world.links||[]).filter(l=>l.includes(obj.id)).map(l=>l[0]===obj.id?l[1]:l[0]);
+  s.connections={list:ls,send(id,data){ const t=ls().includes(id)&&findObj(id); if(!t) return false; (t.connIn??=[]).push({from:obj.id,data}); return true; },
+    read(){ const r=obj.connIn||[]; obj.connIn=[]; return r; },peek(){ return [...(obj.connIn||[])]; },connect(id){ if(findObj(id)) linkAdd(obj.id,id); },disconnect(id){ linkDel(obj.id,id); }};
+  return s; };
+const hi=WorldObject.prototype.handleInteract;
+WorldObject.prototype.handleInteract=function(actor,idx){ const ex=this.bp.interactions||[], a=actor?wrapRefForArg(actor):null;
+  if(idx>=1){ const i=ex[idx-1]; if(i) execScript(i.script,this,a); return; }
+  hi.call(this,actor); if(idx===undefined) ex.forEach(i=>execScript(i.script,this,a)); };
+// .glb
+const GLB=new Map();
+function attachGlb(o){ o._glb=1; const bp=o.bp; if(!THREE.GLTFLoader) return; let buf=GLB.get(bp.id);
+  if(!buf){ const bin=atob(bp.glb), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); buf=u.buffer; GLB.set(bp.id,buf); }
+  new THREE.GLTFLoader().parse(buf.slice(0),'',g=>{ if(!o.mesh) return; o.mesh.traverse(m=>{ if(m.isMesh&&m.material) m.material.visible=false; });
+    const r=g.scene; r.scale.setScalar(bp.glbScale||1); r.traverse(m=>{ if(m.isMesh){ m.userData.ref=o; m.castShadow=true; } }); o.mesh.add(r);
+    if(g.animations.length){ o._mix=new THREE.AnimationMixer(r); o._acts={}; g.animations.forEach(a=>o._acts[a.name.toLowerCase()]=o._mix.clipAction(a)); } },e=>logEvent('error','glb: '+(e.message||e))); }
+function glbTick(o,dt){ if(!o._mix) return; const A=o._acts, all=Object.values(A), isC=o instanceof Entity; let want='existing';
+  if(isC){ const p=o.position, l=o._lp||{x:p.x,z:p.z}; want=Math.hypot(p.x-l.x,p.z-l.z)>0.004?'walking':'waiting'; o._lp={x:p.x,z:p.z}; }
+  const a=A[want]||Object.entries(A).find(([k])=>k.includes(want))?.[1]||(all.length===1||!isC?all[0]:null);
+  if(a&&o._cur!==a){ o._cur&&o._cur.fadeOut(0.2); a.reset().fadeIn(0.2).play(); o._cur=a; } o._mix.update(dt); }
+const dt0=doTick; doTick=dt=>{ world.entities.forEach(e=>{ if(e.bp.spectator){ e.energy=100; e.hp=e.maxHp; } }); dt0(dt);
+  [...world.entities.values(),...world.objects.values(),...world.items.values()].forEach(o=>{ if(o.bp&&o.bp.glb&&!o._glb) attachGlb(o); glbTick(o,dt); });
+  if(USC.on&&USC.code&&world.tick%USC.interval===0) runUniverse(); };
+// campos de interface: .glb, dados visíveis, interações, o que o material constrói
+const GL={}, fld=(id,html,ref,pos='afterend')=>H(ref,`<div class="field" id="${id}-f">${html}</div>`,pos);
+['ce','co','ci'].forEach(k=>{ fld(k+'-glb',`<label>modelo .glb (${k==='ce'?'animações: waiting, walking':'animação: existing'})</label><input type="file" id="${k}-glbf" accept=".glb"> <input type="number" id="${k}-glbs" value="1" step="0.1" style="width:60px" title="escala">`,$(k+'-save'),'beforebegin');
+  $(k+'-glbf').onchange=e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>GL[k]=String(r.result).split(',')[1]; r.readAsDataURL(f); };
+  const sv=$(k+'-save').onclick; $(k+'-save').onclick=e=>{ sv(e); const b=(k==='ce'?creatureBlueprints:k==='co'?objectBlueprints:itemBlueprints).at(-1);
+    if(GL[k]){ b.glb=GL[k]; b.glbScale=+$(k+'-glbs').value||1; GL[k]=null; $(k+'-glbf').value=''; } }; });
+['ce','co'].forEach(k=>{ fld(k+'-vis',`<label>dados visíveis (JSON; qualquer criatura próxima lê)</label><textarea id="${k}-vis" rows="2" placeholder='{"tipo":"arvore"}' style="width:100%"></textarea>`,$(k==='ce'?'ce-script':'co-script-interact').closest('.field')||$(k==='ce'?'ce-script':'co-script-interact'));
+  const sv=$(k+'-save').onclick; $(k+'-save').onclick=e=>{ sv(e); const b=(k==='ce'?creatureBlueprints:objectBlueprints).at(-1); try{ b.vis=JSON.parse($(k+'-vis').value||'{}'); }catch(x){ b.vis={}; } }; });
+{ const base=$('co-script-interact').closest('.field')||$('co-script-interact'); let h=''; for(let i=2;i<=8;i++) h+=`<div class="field"><label>interação ${i}</label><input id="co-in${i}-n" placeholder="nome" style="width:100%"><textarea id="co-in${i}-s" rows="2" placeholder="// script da interação ${i}" style="width:100%"></textarea></div>`;
+  H(base,h,'afterend'); const sv=$('co-save').onclick; $('co-save').onclick=e=>{ sv(e); const b=objectBlueprints.at(-1); b.interactions=[2,3,4,5,6,7,8].map(i=>({name:$(`co-in${i}-n`).value.trim()||'interação '+i,script:$(`co-in${i}-s`).value.trim()})).filter(x=>x.script); }; }
+H($('ci-material').closest('.toggle'),`<div class="row"><span>constrói</span><select id="ci-builds"><option value="">nada (só craft)</option><option value="box" selected>bloco</option><option value="wall">parede</option><option value="sphere">esfera</option><option value="cylinder">cilindro</option></select><input type="number" id="ci-bsize" value="1" step="0.5" style="width:56px" title="tamanho"></div>`,'afterend');
+window.slots=e=>(e.bp.slots??2)+(e.extraSlots||0);
+})();
 </script>
 </body>
 </html>
